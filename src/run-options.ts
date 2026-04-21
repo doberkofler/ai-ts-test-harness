@@ -3,7 +3,6 @@ import {parseIntOption, parseRequiredOption} from './core/parsing.ts';
 export type RunCommandOptions = {
 	model: string;
 	debug: boolean;
-	storeThinking?: boolean;
 	compress: boolean;
 	overwriteResults: boolean;
 	llmTimeoutSecs: string;
@@ -16,7 +15,6 @@ export type RunCommandOptions = {
 export type ParsedRunCommandOptions = {
 	model: string;
 	debug: boolean;
-	storeThinking: boolean;
 	compress: boolean;
 	overwriteResults: boolean;
 	llmTimeoutSecs: number;
@@ -35,7 +33,6 @@ export const parseRunCommandOptions = (options: RunCommandOptions): ParsedRunCom
 	return {
 		model: options.model,
 		debug: options.debug,
-		storeThinking: options.storeThinking ?? true,
 		compress: options.compress,
 		overwriteResults: options.overwriteResults,
 		llmTimeoutSecs,

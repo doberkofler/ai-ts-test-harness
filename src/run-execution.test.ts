@@ -69,7 +69,6 @@ describe('executeProblems', () => {
 			{
 				model: 'model-a',
 				debug: true,
-				storeThinking: false,
 				llmTimeoutSecs: 75,
 				vitestTimeoutSecs: 60,
 				cooldownTempThreshold: 0,
@@ -96,7 +95,7 @@ describe('executeProblems', () => {
 		expect(solveProblemMock).toHaveBeenNthCalledWith(
 			1,
 			expect.objectContaining({name: 'one'}),
-			expect.objectContaining({model: 'model-a', storeThinking: false, llmTimeoutSecs: 75, oauthToken: 'oauth-token'}),
+			expect.objectContaining({model: 'model-a', llmTimeoutSecs: 75, oauthToken: 'oauth-token'}),
 		);
 		expect(log).toHaveBeenCalledWith(expect.stringContaining('[ 1/2] logic/one'));
 		expect(log).toHaveBeenCalledWith(expect.stringContaining('PASS [ 1/2] logic/one (10ms)'));
@@ -158,7 +157,7 @@ describe('executeProblems', () => {
 			},
 		);
 
-		expect(writeLiveLineMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.stringContaining('Thinking logic/one 0s'));
+		expect(writeLiveLineMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.stringContaining('Running logic/one 0s'));
 		expect(replaceLiveLineMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.stringContaining('↑300t ↓6t ~0 tok/s'));
 	});
 
@@ -167,7 +166,7 @@ describe('executeProblems', () => {
 		let timerCallback: (() => void) | undefined;
 		solveProblemMock.mockImplementationOnce(async (_problem, options) => {
 			const {onPhaseChange, onTransferProgress} = options as {
-				onPhaseChange?: (phase: 'thinking' | 'running' | 'testing') => void;
+				onPhaseChange?: (phase: 'running' | 'testing') => void;
 				onTransferProgress?: (stats: {promptChars: number; responseChars: number}) => void;
 			};
 			if (typeof onTransferProgress !== 'function' || typeof onPhaseChange !== 'function') {

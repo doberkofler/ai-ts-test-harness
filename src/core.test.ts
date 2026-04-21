@@ -107,7 +107,6 @@ describe('parseRunCommandOptions', () => {
 		).toEqual({
 			model: 'test-model',
 			debug: false,
-			storeThinking: true,
 			compress: false,
 			overwriteResults: false,
 			llmTimeoutSecs: 120,

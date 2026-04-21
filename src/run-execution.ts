@@ -21,7 +21,6 @@ export type ExecuteRunOptions = {
 	model: string;
 	provider?: string;
 	debug: boolean;
-	storeThinking?: boolean;
 	llmTimeoutSecs: number;
 	vitestTimeoutSecs: number;
 	cooldownTempThreshold: number;
@@ -136,7 +135,7 @@ export const executeProblems = async (problems: Problem[], options: ExecuteRunOp
 		}
 
 		const startedAt = now();
-		let currentPhase: RunPhase = 'thinking';
+		let currentPhase: RunPhase = 'running';
 		let currentTransferStats: RunTransferStats = {promptChars: 0, responseChars: 0};
 		const computeEtaMs = (): number | undefined => {
 			if (observedProblemDurationsMs.length === 0) {
@@ -174,7 +173,6 @@ export const executeProblems = async (problems: Problem[], options: ExecuteRunOp
 				...(typeof options.apiKey === 'string' ? {apiKey: options.apiKey} : {}),
 				...(typeof options.oauthToken === 'string' ? {oauthToken: options.oauthToken} : {}),
 				debug: options.debug,
-				storeThinking: options.storeThinking ?? true,
 				llmTimeoutSecs: options.llmTimeoutSecs,
 				vitestTimeoutSecs: options.vitestTimeoutSecs,
 				onPhaseChange: (phase) => {

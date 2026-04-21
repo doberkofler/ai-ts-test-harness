@@ -529,7 +529,6 @@ const selectedDetailByKey = new Map();
 const DETAIL_SECTIONS = Object.freeze({
 	details: 'details',
 	error: 'error',
-	thinking: 'thinking',
 	vitestInputs: 'vitest-inputs',
 	referenceSolution: 'reference-solution',
 });
@@ -548,12 +547,6 @@ const BASE_DETAIL_BUTTONS = [
 			'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="8" x2="12" y2="13"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>',
 	},
 	{
-		section: DETAIL_SECTIONS.thinking,
-		label: 'Model thinking',
-		icon:
-			'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 17.5c0 1.1.9 2 2 2h1c1.1 0 2-.9 2-2"></path><path d="M9 14c-1.4-1-2.5-2.5-2.5-4.5A5.5 5.5 0 0 1 12 4a5.5 5.5 0 0 1 5.5 5.5c0 2-1.1 3.5-2.5 4.5"></path><line x1="10" y1="14" x2="14" y2="14"></line></svg>',
-	},
-	{
 		section: DETAIL_SECTIONS.vitestInputs,
 		label: 'Vitest inputs',
 		icon:
@@ -567,14 +560,7 @@ const BASE_DETAIL_BUTTONS = [
 	},
 ];
 
-const getDetailButtons = (result) => {
-	const hasThinking = typeof result.thinking === 'string' && result.thinking.trim().length > 0;
-	if (hasThinking) {
-		return BASE_DETAIL_BUTTONS;
-	}
-
-	return BASE_DETAIL_BUTTONS.filter((buttonConfig) => buttonConfig.section !== DETAIL_SECTIONS.thinking);
-};
+const getDetailButtons = () => BASE_DETAIL_BUTTONS;
 
 const escapeHtml = (value) => value
 	.replaceAll('&', '&amp;')
@@ -602,10 +588,6 @@ const getSectionTitle = (section) => {
 		return 'Error Output';
 	}
 
-	if (section === DETAIL_SECTIONS.thinking) {
-		return 'Model Thinking';
-	}
-
 	if (section === DETAIL_SECTIONS.vitestInputs) {
 		return 'Vitest Inputs';
 	}
@@ -627,12 +609,6 @@ const renderMetrics = (metrics) => '<div class="metrics-grid">'
 const renderDetailSection = (result, section) => {
 	if (section === DETAIL_SECTIONS.error) {
 		return '<div class="error">' + escapeHtml(typeof result.error === 'string' && result.error.length > 0 ? result.error : 'No error output.') + '</div>';
-	}
-
-	if (section === DETAIL_SECTIONS.thinking) {
-		return '<div class="program">'
-			+ escapeHtml(typeof result.thinking === 'string' && result.thinking.length > 0 ? result.thinking : 'No model thinking captured.')
-			+ '</div>';
 	}
 
 	if (section === DETAIL_SECTIONS.vitestInputs) {

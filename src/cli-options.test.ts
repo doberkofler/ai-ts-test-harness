@@ -17,7 +17,6 @@ describe('normalizeCliOpts', () => {
 		expect(normalized).toEqual({
 			model: 'test-model',
 			debug: true,
-			storeThinking: true,
 			compress: true,
 			overwriteResults: false,
 			llmTimeout: '75',
@@ -42,7 +41,6 @@ describe('normalizeCliOpts', () => {
 		expect(normalized).toEqual({
 			model: 'test-model',
 			debug: false,
-			storeThinking: true,
 			compress: false,
 			overwriteResults: false,
 			llmTimeout: '75',
@@ -64,7 +62,6 @@ describe('command option mappers', () => {
 		const opts: CliOpts = {
 			model: 'model-a',
 			debug: false,
-			storeThinking: false,
 			compress: true,
 			overwriteResults: true,
 			llmTimeoutSecs: '120',
@@ -78,7 +75,6 @@ describe('command option mappers', () => {
 		expect(toRunCommandOptions(opts)).toEqual({
 			model: 'model-a',
 			debug: false,
-			storeThinking: false,
 			compress: true,
 			overwriteResults: true,
 			llmTimeoutSecs: '120',

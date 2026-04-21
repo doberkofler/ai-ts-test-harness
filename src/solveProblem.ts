@@ -7,21 +7,13 @@ import {type Problem, type Result} from './types.ts';
 
 export type SolveProblemOptions = GenerateOptions & {
 	onPhaseChange?: (phase: RunPhase) => void;
-	storeThinking?: boolean;
 	vitestTimeoutSecs?: number;
 };
 
 export const solveProblem = async (problem: Problem, options: SolveProblemOptions): Promise<Result> => {
 	const llmStartedAtMs = Date.now();
-	let thinking = '';
 	let llmFinishedAtMs: number | undefined;
 	let transferStats: RunTransferStats = {promptChars: 0, responseChars: 0};
-	const shouldStoreThinking = options.storeThinking ?? true;
-	const onThinkingDelta: ((thinkingDelta: string) => void) | undefined = shouldStoreThinking
-		? (thinkingDelta: string): void => {
-				thinking += thinkingDelta;
-			}
-		: undefined;
 	const buildLlmMetrics = (): Result['llm_metrics'] => {
 		const llmDurationMs = Math.max(0, (llmFinishedAtMs ?? Date.now()) - llmStartedAtMs);
 		const tokensSent = estimateTokensFromChars(transferStats.promptChars);
@@ -37,13 +29,9 @@ export const solveProblem = async (problem: Problem, options: SolveProblemOption
 	const referenceSolution = typeof problem.solution === 'function' ? undefined : problem.solution;
 
 	try {
-		if (typeof options.onPhaseChange === 'function') {
-			options.onPhaseChange('thinking');
-		}
 		// oxlint-disable-next-line no-await-in-loop
 		const code = await generate(problem, {
 			...options,
-			...(typeof onThinkingDelta === 'function' ? {onThinkingDelta} : {}),
 			onTransferProgress: (stats) => {
 				transferStats = stats;
 				if (typeof options.onTransferProgress === 'function') {
@@ -65,7 +53,6 @@ export const solveProblem = async (problem: Problem, options: SolveProblemOption
 		return {
 			...result,
 			...(typeof referenceSolution === 'undefined' ? {} : {reference_solution: referenceSolution}),
-			...(shouldStoreThinking && thinking.length > 0 ? {thinking} : {}),
 			llm_metrics: buildLlmMetrics(),
 		};
 	} catch (error) {
@@ -76,7 +63,6 @@ export const solveProblem = async (problem: Problem, options: SolveProblemOption
 			problem: problem.name,
 			category: problem.category,
 			...(typeof referenceSolution === 'undefined' ? {} : {reference_solution: referenceSolution}),
-			...(shouldStoreThinking && thinking.length > 0 ? {thinking} : {}),
 			passed: false,
 			error: errorText,
 			failure_kind: failureKind,

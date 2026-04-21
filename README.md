@@ -27,7 +27,6 @@ node dist/index.js --model gemma4:31b-it-q4_K_M
 
 - `--model <model>`: Model identifier to run. You can pass a bare model id (uses default connection) or `provider/model`. For `report`, pass `all` to explicitly rebuild reports for every model result file.
 - `--debug`: Print the full LLM request and raw response for each problem.
-- `--no-store-thinking`: Do not store model reasoning/thinking text in saved JSON results.
 - `--compress`: Store JSON results as `.json.gz` (default: `false`, stores plain `.json`).
 - `--llm-timeout <seconds>`: Timeout for each LLM response in seconds. Default: `120` (2 minutes).
 - `--vitest-timeout <seconds>`: Per-test Vitest timeout in seconds. Default: `60`.

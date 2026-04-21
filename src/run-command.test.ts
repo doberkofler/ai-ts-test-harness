@@ -115,7 +115,7 @@ describe('runCommand', () => {
 
 		expect(executeProblemsMock).toHaveBeenCalledWith(
 			[expect.objectContaining({name: 'fizzbuzz', category: 'logic'})],
-			expect.objectContaining({llmTimeoutSecs: 90, vitestTimeoutSecs: 60, cooldownTempThreshold: DEFAULT_COOLDOWN_TEMP_THRESHOLD, storeThinking: true}),
+			expect.objectContaining({llmTimeoutSecs: 90, vitestTimeoutSecs: 60, cooldownTempThreshold: DEFAULT_COOLDOWN_TEMP_THRESHOLD}),
 			expect.objectContaining({initialResults: []}),
 		);
 		expect(runResult.config.llmTimeoutSecs).toBe(90);
@@ -125,31 +125,6 @@ describe('runCommand', () => {
 
 		const content = parseResultsFile(readFileSync(output, 'utf8'));
 		expect(content.results).toEqual([expect.objectContaining({problem: 'fizzbuzz', passed: true})]);
-	});
-
-	test('does not persist thinking in output when storeThinking is disabled', async () => {
-		loadProblemsMock.mockReturnValue([makeProblem('fizzbuzz', 'logic')]);
-		executeProblemsMock.mockResolvedValue([
-			{problem: 'fizzbuzz', category: 'logic', program: 'code', thinking: 'internal chain', passed: true, llm_metrics: llmMetrics(5)},
-		]);
-
-		const output = join(tempDir, 'results', 'test-model.json');
-		await runCommand({
-			model: 'test-model',
-			debug: false,
-			compress: false,
-			overwriteResults: false,
-			storeThinking: false,
-			llmTimeoutSecs: '90',
-			vitestTimeoutSecs: '60',
-			cooldownTemp: String(DEFAULT_COOLDOWN_TEMP_THRESHOLD),
-			test: undefined,
-			category: 'logic',
-		});
-
-		expect(executeProblemsMock).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({storeThinking: false}), expect.any(Object));
-		const content = parseResultsFile(readFileSync(output, 'utf8'));
-		expect(content.results).toEqual([{problem: 'fizzbuzz', category: 'logic', program: 'code', passed: true, llm_metrics: llmMetrics(5)}]);
 	});
 
 	test('throws on invalid numeric input before execution', async () => {

@@ -14,7 +14,6 @@ describe('run progress formatting', () => {
 		expect(formatProblemStartLine(0, 3, 'sum')).toContain('[ 1/3] sum');
 		expect(formatProblemDisplayName('regexp', 'credit-card-redaction-match')).toBe('regexp/credit-card-redaction-match');
 		expect(formatRunningLiveLine('sum', 4200)).toContain('Running sum 4s');
-		expect(formatRunningLiveLine('sum', 4200, 'thinking')).toContain('Thinking sum 4s');
 		expect(formatRunningLiveLine('sum', 4200, 'testing')).toContain('Testing sum 4s');
 		expect(formatRunningLiveLine('sum', 4200, 'testing', {promptChars: 1500, responseChars: 84})).not.toContain('tok/s');
 		expect(formatRunningLiveLine('sum', 4200, 'running', {promptChars: 1500, responseChars: 84})).toContain('↑375t ↓21t ~5 tok/s');

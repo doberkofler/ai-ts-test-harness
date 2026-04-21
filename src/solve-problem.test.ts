@@ -46,53 +46,11 @@ describe('solveProblem', () => {
 
 		const result = await solveProblem(problem, {model: 'test-model'});
 
-		expect(generateMock).toHaveBeenCalledExactlyOnceWith(problem, expect.objectContaining({model: 'test-model', onThinkingDelta: expect.any(Function)}));
+		expect(generateMock).toHaveBeenCalledExactlyOnceWith(problem, expect.objectContaining({model: 'test-model'}));
 		expect(runProblemMock).toHaveBeenCalledExactlyOnceWith(problem, generatedArtifact, {debug: false});
 		expect(result.passed).toBe(true);
 		expect(result.artifact).toEqual({kind: 'changed-files-v1', files: [{path: 'src/sum.ts', content: 'updated'}]});
 		expect(result.llm_metrics.llm_duration_ms).toBeGreaterThanOrEqual(0);
-	});
-
-	test('stores model thinking in result by default', async () => {
-		generateMock.mockImplementation(async (_problem, options) => {
-			if (typeof options.onThinkingDelta !== 'function') {
-				throw new TypeError('missing onThinkingDelta callback');
-			}
-			options.onThinkingDelta('plan ');
-			options.onThinkingDelta('steps');
-			await Promise.resolve();
-			return generatedArtifact;
-		});
-		runProblemMock.mockResolvedValue({
-			problem: 'sum',
-			category: 'arithmetic',
-			artifact: {kind: 'changed-files-v1', files: []},
-			passed: true,
-		});
-
-		const result = await solveProblem(problem, {model: 'test-model'});
-
-		expect(result.thinking).toBe('plan steps');
-	});
-
-	test('can disable thinking storage for results', async () => {
-		generateMock.mockImplementation(async (_problem, options) => {
-			if (typeof options.onThinkingDelta === 'function') {
-				options.onThinkingDelta('should not be included');
-			}
-			await Promise.resolve();
-			return generatedArtifact;
-		});
-		runProblemMock.mockResolvedValue({
-			problem: 'sum',
-			category: 'arithmetic',
-			artifact: {kind: 'changed-files-v1', files: []},
-			passed: true,
-		});
-
-		const result = await solveProblem(problem, {model: 'test-model', storeThinking: false});
-
-		expect(result).not.toHaveProperty('thinking');
 	});
 
 	test('returns failed result when generation throws', async () => {
@@ -125,7 +83,7 @@ describe('solveProblem', () => {
 		});
 	});
 
-	test('emits thinking, running, and testing phases in order', async () => {
+	test('emits running and testing phases in order', async () => {
 		const phases: string[] = [];
 		generateMock.mockImplementation(async (_problem, options) => {
 			await Promise.resolve();
@@ -148,7 +106,7 @@ describe('solveProblem', () => {
 			},
 		});
 
-		expect(phases).toEqual(['thinking', 'running', 'testing']);
+		expect(phases).toEqual(['running', 'testing']);
 	});
 
 	test('records llm duration independently from test execution time', async () => {

@@ -6,7 +6,6 @@ import {type CliOpts} from './cli-options.ts';
 export const toRunCommandOptions = (opts: CliOpts): RunCommandOptions => ({
 	model: opts.model,
 	debug: opts.debug,
-	storeThinking: opts.storeThinking ?? true,
 	compress: opts.compress,
 	overwriteResults: opts.overwriteResults,
 	llmTimeoutSecs: opts.llmTimeoutSecs,

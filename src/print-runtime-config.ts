@@ -22,7 +22,6 @@ export const printRuntimeConfig = (problems: Problem[], config: RuntimeConfig): 
 	console.log(formatLine('Test timeout', formatMs(config.vitestTimeoutSecs * 1000)));
 	console.log(formatLine('Cooldown', cooldown));
 	console.log(formatLine('Debug', config.debug ? styleText('enabled', STYLES.yellow) : 'disabled'));
-	console.log(formatLine('Thinking', (config.storeThinking ?? true) ? 'stored' : styleText('not stored', STYLES.yellow)));
 	console.log(formatLine('Compression', config.compress === true ? styleText('enabled', STYLES.yellow) : 'disabled'));
 	console.log(formatLine('Overwrite', config.overwriteResults === true ? styleText('enabled', STYLES.yellow) : 'disabled'));
 	console.log(formatLine('Results file', resultsFileName));

@@ -24,7 +24,6 @@ export const resultSchema = z.object({
 	tested_workspace: artifactSchema.optional(),
 	tests_snapshot: z.array(workspaceFileSchema).optional(),
 	reference_solution: artifactSchema.optional(),
-	thinking: z.string().optional(),
 	passed: z.boolean(),
 	error: z.string().optional(),
 	failure_kind: z.enum(['timeout', 'assertion', 'runtime', 'vitest', 'other']).optional(),
@@ -78,7 +77,6 @@ export const parseResultsFile = (jsonContent: string): ResultsFile => {
 					...(typeof result.tested_workspace === 'undefined' ? {} : {tested_workspace: result.tested_workspace}),
 					...(typeof result.tests_snapshot === 'undefined' ? {} : {tests_snapshot: result.tests_snapshot}),
 					...(typeof result.reference_solution === 'undefined' ? {} : {reference_solution: result.reference_solution}),
-					...(typeof result.thinking === 'string' ? {thinking: result.thinking} : {}),
 					passed: result.passed,
 					error: result.error,
 					...(typeof result.failure_kind === 'string' ? {failure_kind: result.failure_kind} : {}),
@@ -97,7 +95,6 @@ export const parseResultsFile = (jsonContent: string): ResultsFile => {
 					...(typeof result.tested_workspace === 'undefined' ? {} : {tested_workspace: result.tested_workspace}),
 					...(typeof result.tests_snapshot === 'undefined' ? {} : {tests_snapshot: result.tests_snapshot}),
 					...(typeof result.reference_solution === 'undefined' ? {} : {reference_solution: result.reference_solution}),
-					...(typeof result.thinking === 'string' ? {thinking: result.thinking} : {}),
 					passed: result.passed,
 					...(typeof result.failure_kind === 'string' ? {failure_kind: result.failure_kind} : {}),
 					llm_metrics: {
@@ -137,21 +134,16 @@ export const parseResultsFile = (jsonContent: string): ResultsFile => {
 	};
 };
 
-export const formatResultsFile = (results: Result[], config: RuntimeConfig): ResultsFile => {
-	const shouldStoreThinking = config.storeThinking ?? true;
-	const persistedResults = shouldStoreThinking ? results : results.map(({thinking: _thinking, ...result}) => result);
-
-	return {
-		generated_at: new Date().toISOString(),
-		model: config.model,
-		...(typeof config.provider === 'string' ? {provider: config.provider} : {}),
-		...(typeof config.connection === 'string' ? {connection: config.connection} : {}),
-		...(typeof config.authType === 'string' ? {auth_type: config.authType} : {}),
-		ollama_url: config.ollamaUrl,
-		llm_timeout_secs: config.llmTimeoutSecs,
-		vitest_timeout_secs: config.vitestTimeoutSecs,
-		...(Array.isArray(config.selectedCategories) ? {selected_categories: config.selectedCategories} : {}),
-		...(config.systemInfo ? {system_info: config.systemInfo} : {}),
-		results: persistedResults,
-	};
-};
+export const formatResultsFile = (results: Result[], config: RuntimeConfig): ResultsFile => ({
+	generated_at: new Date().toISOString(),
+	model: config.model,
+	...(typeof config.provider === 'string' ? {provider: config.provider} : {}),
+	...(typeof config.connection === 'string' ? {connection: config.connection} : {}),
+	...(typeof config.authType === 'string' ? {auth_type: config.authType} : {}),
+	ollama_url: config.ollamaUrl,
+	llm_timeout_secs: config.llmTimeoutSecs,
+	vitest_timeout_secs: config.vitestTimeoutSecs,
+	...(Array.isArray(config.selectedCategories) ? {selected_categories: config.selectedCategories} : {}),
+	...(config.systemInfo ? {system_info: config.systemInfo} : {}),
+	results,
+});

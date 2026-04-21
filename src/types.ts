@@ -68,7 +68,6 @@ export type Result = {
 	tested_workspace?: ProblemExecutionResult['tested_workspace'];
 	tests_snapshot?: ProblemExecutionResult['tests_snapshot'];
 	reference_solution?: ChangedFilesArtifact;
-	thinking?: string;
 	passed: ProblemExecutionResult['passed'];
 	error?: ProblemExecutionResult['error'];
 	failure_kind?: ProblemExecutionResult['failure_kind'];
@@ -81,7 +80,6 @@ export type RuntimeConfig = {
 	connection?: string;
 	authType?: 'none' | 'api-key' | 'oauth-token' | 'oauth-credentials';
 	debug: boolean;
-	storeThinking?: boolean;
 	compress?: boolean;
 	overwriteResults?: boolean;
 	llmTimeoutSecs: number;

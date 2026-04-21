@@ -34,7 +34,6 @@ describe('printRuntimeConfig', () => {
 		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('AI Test Harness'));
 		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Auth:\s+api-key$/));
 		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Cooldown:\s+55°C$/));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Thinking:\s+stored$/));
 		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Results file:\s+model-a\.json$/));
 		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Categories:\s+logic$/));
 		expect(loggedLines).toBeGreaterThan(0);

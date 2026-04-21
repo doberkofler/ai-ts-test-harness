@@ -4,7 +4,6 @@ import {DEFAULT_COOLDOWN_TEMP_THRESHOLD, DEFAULT_LLM_TIMEOUT_SECS, DEFAULT_MODEL
 export type CliOpts = {
 	model: string;
 	debug: boolean;
-	storeThinking?: boolean;
 	compress: boolean;
 	overwriteResults: boolean;
 	llmTimeoutSecs: string;
@@ -31,7 +30,6 @@ const isCliOpts = (data: unknown): data is CliOpts =>
 export const registerGlobalCliOptions = (program: Command): void => {
 	program.option('--model <model>', 'Model to use', DEFAULT_MODEL);
 	program.option('--debug', 'Print LLM request/response for each problem', false);
-	program.option('--no-store-thinking', 'Do not persist model thinking/reasoning in result files');
 	program.option('--compress', 'Compress result JSON files as .json.gz', false);
 	program.option('--overwrite-results', 'Allow replacing an existing results file when a fresh run starts', false);
 	program.option('--llm-timeout <seconds>', 'LLM response timeout in seconds', String(DEFAULT_LLM_TIMEOUT_SECS));
@@ -52,12 +50,10 @@ export const normalizeCliOpts = (data: unknown): CliOpts | undefined => {
 	const vitestTimeoutValue: unknown = Reflect.get(data, 'vitestTimeout');
 	const cooldownTempValue: unknown = Reflect.get(data, 'cooldownTemp');
 	const cooldownEnabledValue: unknown = Reflect.get(data, 'cooldown');
-	const storeThinkingValue: unknown = Reflect.get(data, 'storeThinking');
 	const compressValue: unknown = Reflect.get(data, 'compress');
 	const overwriteResultsValue: unknown = Reflect.get(data, 'overwriteResults');
 	const normalized = {
 		...data,
-		storeThinking: typeof storeThinkingValue === 'boolean' ? storeThinkingValue : true,
 		compress: typeof compressValue === 'boolean' ? compressValue : false,
 		overwriteResults: typeof overwriteResultsValue === 'boolean' ? overwriteResultsValue : false,
 		llmTimeoutSecs: llmTimeoutValue,

@@ -282,7 +282,6 @@ export const buildRuntimeConfig = (
 	connection: resolvedModel.connectionName,
 	authType: resolvedModel.authType,
 	debug: parsedOptions.debug,
-	storeThinking: parsedOptions.storeThinking,
 	compress: parsedOptions.compress,
 	overwriteResults: parsedOptions.overwriteResults,
 	llmTimeoutSecs: parsedOptions.llmTimeoutSecs,
@@ -296,7 +295,6 @@ export const buildExecuteRunOptions = (parsedOptions: ParsedRunCommandOptions, r
 	toExecuteRunOptions(
 		{
 			debug: parsedOptions.debug,
-			storeThinking: parsedOptions.storeThinking,
 			llmTimeoutSecs: parsedOptions.llmTimeoutSecs,
 			vitestTimeoutSecs: parsedOptions.vitestTimeoutSecs,
 			cooldownTempThreshold: parsedOptions.cooldownTemp,

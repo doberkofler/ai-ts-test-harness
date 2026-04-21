@@ -66,22 +66,6 @@ describe('formatResultsFile', () => {
 		expect(output).not.toHaveProperty('api_key');
 		expect(output).not.toHaveProperty('oauth_token');
 	});
-
-	test('omits thinking from persisted results when disabled', () => {
-		const output = formatResultsFile(
-			[{problem: 'sum', category: 'arithmetic', program: 'return a + b;', thinking: 'chain of thought', passed: true, llm_metrics: llmMetrics(10)}],
-			{
-				model: 'test-model',
-				ollamaUrl: 'http://localhost:11434/v1',
-				llmTimeoutSecs: 5,
-				vitestTimeoutSecs: 60,
-				debug: false,
-				storeThinking: false,
-			},
-		);
-
-		expect(output.results).toEqual([{problem: 'sum', category: 'arithmetic', program: 'return a + b;', passed: true, llm_metrics: llmMetrics(10)}]);
-	});
 });
 
 describe('run context builders', () => {
@@ -90,7 +74,6 @@ describe('run context builders', () => {
 			{
 				model: 'test-model',
 				debug: true,
-				storeThinking: false,
 				compress: false,
 				overwriteResults: false,
 				llmTimeoutSecs: 90,
@@ -119,7 +102,6 @@ describe('run context builders', () => {
 			connection: 'openai',
 			authType: 'api-key',
 			debug: true,
-			storeThinking: false,
 			compress: false,
 			overwriteResults: false,
 			llmTimeoutSecs: 90,
@@ -135,7 +117,6 @@ describe('run context builders', () => {
 			{
 				model: 'test-model',
 				debug: false,
-				storeThinking: false,
 				compress: false,
 				overwriteResults: false,
 				llmTimeoutSecs: 90,
@@ -162,7 +143,6 @@ describe('run context builders', () => {
 			model: 'anthropic/claude-3.7-sonnet',
 			provider: 'openrouter',
 			debug: false,
-			storeThinking: false,
 			llmTimeoutSecs: 90,
 			vitestTimeoutSecs: 60,
 			cooldownTempThreshold: DEFAULT_COOLDOWN_TEMP_THRESHOLD,
@@ -200,7 +180,6 @@ describe('formatResultsHtmlFile', () => {
 		expect(html).toContain('data-detail-section');
 		expect(html).toContain('Details and metrics');
 		expect(html).toContain('Error output');
-		expect(html).toContain('Model thinking');
 		expect(html).toContain('Vitest inputs');
 		expect(html).toContain('Model output:');
 		expect(html).toContain('Workspace under test:');
