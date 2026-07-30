@@ -73,6 +73,7 @@ describe('run context builders', () => {
 		const config = buildRuntimeConfig(
 			{
 				model: 'test-model',
+				thinking: 'off',
 				debug: true,
 				compress: false,
 				overwriteResults: false,
@@ -98,6 +99,7 @@ describe('run context builders', () => {
 
 		expect(config).toEqual({
 			model: 'test-model',
+			thinking: 'off',
 			provider: 'openai',
 			connection: 'openai',
 			authType: 'api-key',
@@ -116,6 +118,7 @@ describe('run context builders', () => {
 		const executeOptions = buildExecuteRunOptions(
 			{
 				model: 'test-model',
+				thinking: 'off',
 				debug: false,
 				compress: false,
 				overwriteResults: false,
@@ -142,6 +145,7 @@ describe('run context builders', () => {
 		expect(executeOptions).toEqual({
 			model: 'anthropic/claude-3.7-sonnet',
 			provider: 'openrouter',
+			thinking: 'off',
 			debug: false,
 			llmTimeoutSecs: 90,
 			vitestTimeoutSecs: 60,

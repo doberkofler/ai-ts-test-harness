@@ -27,6 +27,7 @@ A modern project built with ai-ts-test-harness, emphasizing type safety, perform
 ### CLI Runtime Options
 
 - `--model <model>`: LLM model identifier to query (bare model id or `provider/model`).
+- `--thinking <on|off>`: Configure provider reasoning effort hints; default is `off`.
 - `--debug`: Prints the full prompt and raw response for each LLM call.
 - `--llm-timeout <seconds>`: Per-request LLM timeout in seconds; default is `120` (2 minutes).
 - `--vitest-timeout <seconds>`: Per-test Vitest timeout in seconds; default is `60`.
@@ -34,7 +35,7 @@ A modern project built with ai-ts-test-harness, emphasizing type safety, perform
 
 ### Connection/Auth Commands
 
-- `login [provider]`: Create/update a saved connection (`ollama` + PI provider ids from `@mariozechner/pi-ai`, such as `openai`, `openai-codex`, `anthropic`, `github-copilot`, `openrouter`, ...).
+- `login [provider]`: Create/update a saved connection (`ollama` + PI provider ids from `@earendil-works/pi-ai`, such as `openai`, `openai-codex`, `anthropic`, `github-copilot`, `openrouter`, ...).
 - `logout <connection>`: Remove a saved connection.
 - `auth list`: Show configured connections and the default one.
 - `auth use <connection>`: Set default connection.

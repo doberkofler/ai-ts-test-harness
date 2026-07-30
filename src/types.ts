@@ -26,6 +26,8 @@ export type ChangedFilesArtifact = {
 
 export type FailureKind = 'timeout' | 'assertion' | 'runtime' | 'vitest' | 'other';
 
+export type ThinkingMode = 'on' | 'off';
+
 export type Problem = {
 	name: string;
 	category: string;
@@ -79,6 +81,7 @@ export type RuntimeConfig = {
 	provider?: string;
 	connection?: string;
 	authType?: 'none' | 'api-key' | 'oauth-token' | 'oauth-credentials';
+	thinking?: ThinkingMode;
 	debug: boolean;
 	compress?: boolean;
 	overwriteResults?: boolean;
@@ -103,6 +106,7 @@ export type SystemInfo = {
 export type ResultsFile = {
 	generated_at: string;
 	model: string;
+	thinking?: ThinkingMode;
 	provider?: string;
 	connection?: string;
 	auth_type?: 'none' | 'api-key' | 'oauth-token' | 'oauth-credentials';

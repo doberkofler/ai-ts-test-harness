@@ -18,6 +18,7 @@ export const printRuntimeConfig = (problems: Problem[], config: RuntimeConfig): 
 	console.log(formatLine('Connection', config.connection ?? 'unknown'));
 	console.log(formatLine('Endpoint', config.ollamaUrl));
 	console.log(formatLine('Auth', authMode));
+	console.log(formatLine('Thinking', config.thinking ?? 'off'));
 	console.log(formatLine('LLM timeout', formatMs(config.llmTimeoutSecs * 1000)));
 	console.log(formatLine('Test timeout', formatMs(config.vitestTimeoutSecs * 1000)));
 	console.log(formatLine('Cooldown', cooldown));

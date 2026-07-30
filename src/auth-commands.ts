@@ -1,8 +1,7 @@
 import {stdin as input, stdout as output} from 'node:process';
 import {createInterface} from 'node:readline/promises';
 import OpenAI from 'openai';
-import {getModels as getPiModels, getProviders as getPiProviders, type KnownProvider} from '@mariozechner/pi-ai';
-import {getOAuthProvider, loginOpenAICodex} from '@mariozechner/pi-ai/oauth';
+import {createModels, type AuthEvent, type AuthInteraction, type AuthPrompt} from '@earendil-works/pi-ai';
 import {getAuthConfigPath} from './config.ts';
 import {loginWithOpenRouterOAuth, openBrowserUrl} from './openrouter-oauth.ts';
 import {
@@ -15,7 +14,7 @@ import {
 	type UpsertConnectionInput,
 	upsertConnection,
 } from './auth-store.ts';
-import {getProviderById, getProviders, type ProviderDefinition, type ProviderId} from './provider-registry.ts';
+import {getPiProviderById, getProviderById, getProviders, type ProviderDefinition, type ProviderId} from './provider-registry.ts';
 
 type LoginOptions = {
 	apiKey?: string;
@@ -28,16 +27,6 @@ type LoginOptions = {
 };
 
 const createPrompt = (): ReturnType<typeof createInterface> => createInterface({input, output});
-const knownPiProviders = new Set<KnownProvider>(getPiProviders());
-const isKnownPiProvider = (provider: string): provider is KnownProvider => {
-	for (const knownProvider of knownPiProviders) {
-		if (knownProvider === provider) {
-			return true;
-		}
-	}
-
-	return false;
-};
 
 const isOAuthCapableProvider = (provider: ProviderDefinition): boolean => provider.auth === 'oauth' || provider.auth === 'oauth-or-api-key';
 
@@ -110,57 +99,90 @@ const promptForAuthChoice = async (): Promise<'oauth' | 'api-key'> => {
 	}
 };
 
-const loginWithOpenAICodexOAuth = async (): Promise<StoredOAuthCredentials> => {
-	const credentials = await loginOpenAICodex({
-		onAuth: ({url, instructions}) => {
-			console.log('Opening browser for OpenAI Codex login...');
-			console.log(`If the browser does not open, use this URL:\n${url}`);
-			if (typeof instructions === 'string' && instructions.length > 0) {
-				console.log(instructions);
-			}
-			openBrowserUrl(url);
-		},
-		onPrompt: async (prompt) => {
-			const secret = await promptForSecret(`${prompt.message} `);
-			return secret;
-		},
-		onProgress: (message) => {
-			console.log(message);
-		},
-	});
+const promptForOAuth = async (authPrompt: AuthPrompt): Promise<string> => {
+	if (!input.isTTY || !output.isTTY) {
+		throw new TypeError('OAuth login requires an interactive terminal.');
+	}
 
-	return {
-		...credentials,
-	};
+	if (authPrompt.type === 'select') {
+		for (const option of authPrompt.options) {
+			console.log(`- ${option.id}: ${option.label}${typeof option.description === 'string' ? ` (${option.description})` : ''}`);
+		}
+	}
+
+	const firstOption = authPrompt.type === 'select' ? authPrompt.options[0] : undefined;
+	const defaultValue = typeof firstOption === 'undefined' ? undefined : firstOption.id;
+	const placeholder = authPrompt.type === 'select' ? defaultValue : authPrompt.placeholder;
+	const suffix = typeof placeholder === 'string' && placeholder.length > 0 ? ` [${placeholder}]` : '';
+	const prompt = createPrompt();
+	try {
+		const rawAnswer = await prompt.question(`${authPrompt.message}${suffix}: `, {signal: authPrompt.signal});
+		const answer = rawAnswer.trim();
+		if (answer.length > 0) {
+			return answer;
+		}
+		if (typeof defaultValue === 'string') {
+			return defaultValue;
+		}
+		return '';
+	} finally {
+		prompt.close();
+	}
+};
+
+const notifyOAuth = (event: AuthEvent): void => {
+	switch (event.type) {
+		case 'auth_url': {
+			console.log(`Open this URL to authenticate:\n${event.url}`);
+			if (typeof event.instructions === 'string' && event.instructions.length > 0) {
+				console.log(event.instructions);
+			}
+			openBrowserUrl(event.url);
+			break;
+		}
+		case 'device_code': {
+			console.log(`Enter code ${event.userCode} at ${event.verificationUri}.`);
+			openBrowserUrl(event.verificationUri);
+			break;
+		}
+		case 'info': {
+			console.log(event.message);
+			for (const link of event.links ?? []) {
+				console.log(`${link.label ?? 'More information'}: ${link.url}`);
+			}
+			break;
+		}
+		case 'progress': {
+			console.log(event.message);
+			break;
+		}
+		default: {
+			throw new TypeError('Unknown OAuth event.');
+		}
+	}
 };
 
 const loginWithPiOAuthProvider = async (providerId: string): Promise<StoredOAuthCredentials> => {
-	const oauthProvider = getOAuthProvider(providerId);
-	if (typeof oauthProvider === 'undefined') {
+	const provider = getPiProviderById(providerId);
+	if (typeof provider === 'undefined') {
+		throw new TypeError(`OAuth provider ${providerId} is not available.`);
+	}
+	if (typeof provider.auth.oauth === 'undefined') {
 		throw new TypeError(`OAuth provider ${providerId} is not available.`);
 	}
 
-	const credentials = await oauthProvider.login({
-		onAuth: ({url, instructions}) => {
-			console.log(`Opening browser for ${oauthProvider.name} login...`);
-			console.log(`If the browser does not open, use this URL:\n${url}`);
-			if (typeof instructions === 'string' && instructions.length > 0) {
-				console.log(instructions);
-			}
-			openBrowserUrl(url);
-		},
-		onPrompt: async (prompt) => {
-			const secret = await promptForSecret(`${prompt.message} `);
-			return secret;
-		},
-		onProgress: (message) => {
-			console.log(message);
-		},
-	});
-
-	return {
-		...credentials,
+	const models = createModels();
+	models.setProvider(provider);
+	const interaction: AuthInteraction = {
+		prompt: promptForOAuth,
+		notify: notifyOAuth,
 	};
+	const credential = await models.login(providerId, 'oauth', interaction);
+	if (credential.type !== 'oauth') {
+		throw new TypeError(`OAuth provider ${providerId} returned an invalid credential.`);
+	}
+
+	return credential;
 };
 
 const buildConnectionInput = async (provider: ProviderDefinition, options: LoginOptions): Promise<UpsertConnectionInput> => {
@@ -187,19 +209,6 @@ const buildConnectionInput = async (provider: ProviderDefinition, options: Login
 	}
 
 	if (provider.auth === 'oauth') {
-		if (provider.id === 'openai-codex') {
-			const oauthCredentials = await loginWithOpenAICodexOAuth();
-			return {
-				provider: provider.id,
-				name,
-				baseUrl,
-				authType: 'oauth-credentials',
-				oauthProvider: 'openai-codex',
-				oauthCredentials,
-				...(typeof options.defaultModel === 'string' && options.defaultModel.trim().length > 0 ? {defaultModel: options.defaultModel.trim()} : {}),
-			};
-		}
-
 		const oauthCredentials = await loginWithPiOAuthProvider(provider.id);
 		return {
 			provider: provider.id,
@@ -322,9 +331,11 @@ const listConnectionModels = async (connection: {
 	oauthToken?: string;
 	oauthCredentials?: StoredOAuthCredentials;
 }): Promise<ModelListEntry> => {
-	if (isKnownPiProvider(connection.provider)) {
+	const piProvider = getPiProviderById(connection.provider);
+	if (typeof piProvider !== 'undefined') {
 		const {provider} = connection;
-		const models = getPiModels(provider)
+		const models = piProvider
+			.getModels()
 			.map((model) => `${provider}/${model.id}`)
 			.sort((left, right) => left.localeCompare(right));
 		return {

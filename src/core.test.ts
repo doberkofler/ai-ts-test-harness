@@ -95,6 +95,7 @@ describe('parseRunCommandOptions', () => {
 		expect(
 			parseRunCommandOptions({
 				model: 'test-model',
+				thinking: 'on',
 				debug: false,
 				compress: false,
 				overwriteResults: false,
@@ -106,6 +107,7 @@ describe('parseRunCommandOptions', () => {
 			}),
 		).toEqual({
 			model: 'test-model',
+			thinking: 'on',
 			debug: false,
 			compress: false,
 			overwriteResults: false,
@@ -121,6 +123,7 @@ describe('parseRunCommandOptions', () => {
 		expect(() =>
 			parseRunCommandOptions({
 				model: 'test-model',
+				thinking: 'off',
 				debug: false,
 				compress: false,
 				overwriteResults: false,
@@ -131,6 +134,23 @@ describe('parseRunCommandOptions', () => {
 				category: undefined,
 			}),
 		).toThrow('Invalid --llm-timeout value: 0');
+	});
+
+	test('throws for invalid thinking mode', () => {
+		expect(() =>
+			parseRunCommandOptions({
+				model: 'test-model',
+				thinking: 'maybe',
+				debug: false,
+				compress: false,
+				overwriteResults: false,
+				llmTimeoutSecs: '120',
+				vitestTimeoutSecs: '60',
+				cooldownTemp: String(DEFAULT_COOLDOWN_TEMP_THRESHOLD),
+				test: undefined,
+				category: undefined,
+			}),
+		).toThrow('Invalid --thinking value: maybe');
 	});
 });
 

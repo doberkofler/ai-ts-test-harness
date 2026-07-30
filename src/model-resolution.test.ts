@@ -1,8 +1,8 @@
-import {mkdtempSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {describe, expect, test} from 'vitest';
-import {resolveModelFromAuth} from './model-resolution.ts';
+import path from 'node:path';
+import {describe, expect, it} from 'vitest';
+import {resolveModelFromAuth, resolveRuntimeAuth} from './model-resolution.ts';
 
 const writeAuthFile = (authPath: string): void => {
 	writeFileSync(
@@ -41,9 +41,10 @@ const writeAuthFile = (authPath: string): void => {
 };
 
 describe('resolveModelFromAuth', () => {
-	test('uses default connection for bare model id', () => {
-		const tempDir = mkdtempSync(join(tmpdir(), 'model-resolution-'));
-		const authPath = join(tempDir, 'auth.json');
+	it('uses default connection for bare model id', () => {
+		expect.assertions(3);
+		const tempDir = mkdtempSync(path.join(tmpdir(), 'model-resolution-'));
+		const authPath = path.join(tempDir, 'auth.json');
 		writeAuthFile(authPath);
 
 		const resolved = resolveModelFromAuth('gpt-4.1-mini', authPath);
@@ -52,14 +53,51 @@ describe('resolveModelFromAuth', () => {
 		expect(resolved.baseUrl).toBe('https://api.openai.com/v1');
 	});
 
-	test('resolves explicit provider/model syntax', () => {
-		const tempDir = mkdtempSync(join(tmpdir(), 'model-resolution-'));
-		const authPath = join(tempDir, 'auth.json');
+	it('resolves explicit provider/model syntax', () => {
+		expect.assertions(3);
+		const tempDir = mkdtempSync(path.join(tmpdir(), 'model-resolution-'));
+		const authPath = path.join(tempDir, 'auth.json');
 		writeAuthFile(authPath);
 
 		const resolved = resolveModelFromAuth('ollama/gemma3:27b', authPath);
 		expect(resolved.provider).toBe('ollama');
 		expect(resolved.modelId).toBe('gemma3:27b');
 		expect(resolved.authType).toBe('none');
+	});
+
+	it('derives runtime OAuth auth through the PI provider and preserves credentials', async () => {
+		expect.assertions(3);
+		const tempDir = mkdtempSync(path.join(tmpdir(), 'model-resolution-'));
+		const authPath = path.join(tempDir, 'auth.json');
+		const expires = Date.now() + 60 * 60 * 1000;
+		writeFileSync(
+			authPath,
+			`${JSON.stringify({
+				version: 1,
+				defaultConnectionId: 'openai-codex:main',
+				connections: [
+					{
+						id: 'openai-codex:main',
+						name: 'main',
+						provider: 'openai-codex',
+						baseUrl: 'https://chatgpt.com/backend-api',
+						authType: 'oauth-credentials',
+						oauthProvider: 'openai-codex',
+						oauthCredentials: {refresh: 'refresh-token', access: 'access-token', expires},
+						createdAt: '2026-01-01T00:00:00.000Z',
+						updatedAt: '2026-01-01T00:00:00.000Z',
+					},
+				],
+			})}\n`,
+			'utf8',
+		);
+
+		const resolved = resolveModelFromAuth('gpt-5.2-codex', authPath);
+		const runtime = await resolveRuntimeAuth(resolved, authPath);
+
+		expect(runtime.oauthToken).toBe('access-token');
+		expect(runtime.baseUrl).toBe('https://chatgpt.com/backend-api');
+		const persisted = JSON.parse(readFileSync(authPath, 'utf8')) as {connections: {oauthCredentials?: {access?: string}}[]};
+		expect(persisted).toMatchObject({connections: [{oauthCredentials: {access: 'access-token'}}]});
 	});
 });

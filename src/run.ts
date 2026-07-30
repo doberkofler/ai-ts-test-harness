@@ -156,8 +156,13 @@ const evaluateResumeCandidate = (
 	}
 
 	const selectedCategories = Array.isArray(config.selectedCategories) ? config.selectedCategories : undefined;
+	const payloadThinking = payload.thinking ?? 'off';
+	const configThinking = config.thinking ?? 'off';
 	if (payload.model !== config.model) {
 		return {resumable: false, reason: 'model mismatch'};
+	}
+	if (payloadThinking !== configThinking) {
+		return {resumable: false, reason: 'thinking mode mismatch'};
 	}
 	if (payload.ollama_url !== config.ollamaUrl) {
 		return {resumable: false, reason: 'Ollama URL mismatch'};
@@ -278,6 +283,7 @@ export const buildRuntimeConfig = (
 	resolvedModel: ResolvedModel,
 ): RuntimeConfig => ({
 	model: parsedOptions.model,
+	thinking: parsedOptions.thinking,
 	provider: resolvedModel.provider,
 	connection: resolvedModel.connectionName,
 	authType: resolvedModel.authType,
@@ -294,6 +300,7 @@ export const buildRuntimeConfig = (
 export const buildExecuteRunOptions = (parsedOptions: ParsedRunCommandOptions, resolvedModel: ResolvedModel): ExecuteRunOptions =>
 	toExecuteRunOptions(
 		{
+			thinking: parsedOptions.thinking,
 			debug: parsedOptions.debug,
 			llmTimeoutSecs: parsedOptions.llmTimeoutSecs,
 			vitestTimeoutSecs: parsedOptions.vitestTimeoutSecs,

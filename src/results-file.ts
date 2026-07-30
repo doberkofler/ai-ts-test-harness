@@ -39,6 +39,7 @@ export const resultsFileSchema = z
 	.object({
 		generated_at: z.string(),
 		model: z.string(),
+		thinking: z.enum(['on', 'off']).optional(),
 		provider: z.string().optional(),
 		connection: z.string().optional(),
 		auth_type: z.enum(['none', 'api-key', 'oauth-token', 'oauth-credentials']).optional(),
@@ -122,6 +123,7 @@ export const parseResultsFile = (jsonContent: string): ResultsFile => {
 	return {
 		generated_at: parsed.generated_at,
 		model: parsed.model,
+		...(typeof parsed.thinking === 'string' ? {thinking: parsed.thinking} : {}),
 		...(typeof parsed.provider === 'string' ? {provider: parsed.provider} : {}),
 		...(typeof parsed.connection === 'string' ? {connection: parsed.connection} : {}),
 		...(typeof parsed.auth_type === 'string' ? {auth_type: parsed.auth_type} : {}),
@@ -137,6 +139,7 @@ export const parseResultsFile = (jsonContent: string): ResultsFile => {
 export const formatResultsFile = (results: Result[], config: RuntimeConfig): ResultsFile => ({
 	generated_at: new Date().toISOString(),
 	model: config.model,
+	thinking: config.thinking ?? 'off',
 	...(typeof config.provider === 'string' ? {provider: config.provider} : {}),
 	...(typeof config.connection === 'string' ? {connection: config.connection} : {}),
 	...(typeof config.authType === 'string' ? {auth_type: config.authType} : {}),

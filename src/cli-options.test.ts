@@ -7,6 +7,7 @@ describe('normalizeCliOpts', () => {
 	test('maps commander option keys to internal option names', () => {
 		const normalized = normalizeCliOpts({
 			model: 'test-model',
+			thinking: 'on',
 			debug: true,
 			compress: true,
 			llmTimeout: '75',
@@ -16,6 +17,7 @@ describe('normalizeCliOpts', () => {
 
 		expect(normalized).toEqual({
 			model: 'test-model',
+			thinking: 'on',
 			debug: true,
 			compress: true,
 			overwriteResults: false,
@@ -40,6 +42,7 @@ describe('normalizeCliOpts', () => {
 
 		expect(normalized).toEqual({
 			model: 'test-model',
+			thinking: 'off',
 			debug: false,
 			compress: false,
 			overwriteResults: false,
@@ -61,6 +64,7 @@ describe('command option mappers', () => {
 	test('maps cli options for run/validate/report command handlers', () => {
 		const opts: CliOpts = {
 			model: 'model-a',
+			thinking: 'off',
 			debug: false,
 			compress: true,
 			overwriteResults: true,
@@ -74,6 +78,7 @@ describe('command option mappers', () => {
 
 		expect(toRunCommandOptions(opts)).toEqual({
 			model: 'model-a',
+			thinking: 'off',
 			debug: false,
 			compress: true,
 			overwriteResults: true,

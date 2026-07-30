@@ -48,6 +48,9 @@ export const linter = defineConfig({
 		'eslint/sort-imports': 'off',
 		'eslint/sort-keys': 'off',
 		'eslint/no-ternary': 'off',
+		'eslint/no-unreachable-loop': 'off',
+		'eslint/prefer-named-capture-group': 'off',
+		'eslint/require-unicode-regexp': 'off',
 		'typescript/no-unused-vars': [
 			'error',
 			{
@@ -67,6 +70,7 @@ export const linter = defineConfig({
 		'import/no-nodejs-modules': 'off',
 		'import/prefer-default-export': 'off',
 		'import/no-default-export': 'off',
+		'import/newline-after-import': 'off',
 		// FIXME: remove all jest rules
 		'jest/consistent-test-it': 'off',
 		'jest/expect-expect': 'off',
@@ -126,25 +130,43 @@ export const linter = defineConfig({
 		'jest/valid-title': 'off',
 		'oxc/no-async-await': 'off',
 		'oxc/no-map-spread': 'off', // TODO: consider enabling
+		'oxc/no-optional-chaining': 'off',
 		'oxc/no-rest-spread-properties': 'off',
 		'unicorn/escape-case': 'off',
+		'unicorn/consistent-function-scoping': 'off',
 		'unicorn/filename-case': 'off', // TODO: consider enabling
 		'unicorn/no-array-reduce': 'off', // TODO: consider enabling
 		'unicorn/no-array-sort': 'off', // TODO: consider enabling
 		'unicorn/no-hex-escape': 'off',
 		'unicorn/no-immediate-mutation': 'off',
 		'unicorn/no-nested-ternary': 'off',
+		'unicorn/max-nested-calls': 'off',
+		'unicorn/import-style': 'off',
+		'unicorn/no-negated-condition': 'off',
 		'unicorn/no-null': 'off', // TODO: consider enabling
 		'unicorn/no-process-exit': 'off', // TODO: consider enabling
 		'unicorn/no-typeof-undefined': 'off', // TODO: consider enabling
 		'unicorn/prefer-module': 'off', // TODO: consider enabling
+		'unicorn/prefer-number-coercion': 'off',
+		'unicorn/prefer-export-from': 'off',
 		'react/jsx-filename-extension': 'off',
 		'react/react-in-jsx-scope': 'off',
 		'vitest/no-importing-vitest-globals': 'off',
+		'vitest/consistent-test-it': 'off',
+		'vitest/max-expects': 'off',
+		'vitest/no-conditional-expect': 'off',
+		'vitest/no-conditional-in-test': 'off',
+		'vitest/no-hooks': 'off',
+		'vitest/prefer-called-with': 'off',
+		'vitest/prefer-expect-assertions': 'off',
 		'vitest/prefer-describe-function-title': 'off',
+		'vitest/prefer-strict-equal': 'off',
+		'vitest/prefer-to-have-length': 'off',
 		'vitest/prefer-to-be-falsy': 'off', // NOTE: Pick strictness: keep prefer-strict-boolean-matchers, disable truthy/falsy rules.
 		'vitest/prefer-to-be-truthy': 'off', // NOTE: Pick strictness: keep prefer-strict-boolean-matchers, disable truthy/falsy rules.
 		'vitest/require-test-timeout': 'off',
+		'vitest/require-hook': 'off',
+		'vitest/require-to-throw-message': 'off',
 	},
 	overrides: [
 		{

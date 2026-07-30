@@ -1,6 +1,6 @@
 import {DEFAULT_OLLAMA_URL} from './config.ts';
-import {getModels as getPiModels, getProviders as getPiProviders} from '@mariozechner/pi-ai';
-import {getOAuthProviders} from '@mariozechner/pi-ai/oauth';
+import {type Provider} from '@earendil-works/pi-ai';
+import {builtinProviders} from '@earendil-works/pi-ai/providers/all';
 
 export type ProviderId = string;
 
@@ -13,34 +13,19 @@ export type ProviderDefinition = {
 	defaultBaseUrl: string;
 };
 
-const toProviderDisplayName = (providerId: string): string =>
-	providerId
-		.split('-')
-		.map((segment) => {
-			if (segment.length === 0) {
-				return segment;
-			}
+const piProviderList = builtinProviders();
+const piProviderById = new Map<string, Provider>(piProviderList.map((provider) => [provider.id, provider]));
 
-			const firstChar = segment.at(0);
-			if (typeof firstChar !== 'string') {
-				return segment;
-			}
-
-			return `${firstChar.toUpperCase()}${segment.slice(1)}`;
-		})
-		.join(' ');
-
-const oauthProviderIds = new Set(getOAuthProviders().map((provider) => provider.id));
-
-const piProviders: ProviderDefinition[] = getPiProviders().map((providerId) => {
-	const models = getPiModels(providerId);
+const piProviders: ProviderDefinition[] = piProviderList.map((provider) => {
+	const models = provider.getModels();
 	const [firstModel] = models;
-	const defaultBaseUrl = typeof firstModel === 'undefined' ? 'https://api.openai.com/v1' : firstModel.baseUrl;
-	const auth: ProviderAuthKind = providerId === 'openrouter' ? 'oauth-or-api-key' : oauthProviderIds.has(providerId) ? 'oauth' : 'api-key';
+	const modelBaseUrl = typeof firstModel === 'undefined' ? undefined : firstModel.baseUrl;
+	const defaultBaseUrl = provider.baseUrl ?? modelBaseUrl ?? 'https://api.openai.com/v1';
+	const auth: ProviderAuthKind = provider.id === 'openrouter' ? 'oauth-or-api-key' : typeof provider.auth.oauth === 'undefined' ? 'api-key' : 'oauth';
 
 	return {
-		id: providerId,
-		name: toProviderDisplayName(providerId),
+		id: provider.id,
+		name: provider.name,
 		auth,
 		defaultBaseUrl,
 	};
@@ -61,3 +46,5 @@ const providerById = new Map<string, ProviderDefinition>(PROVIDERS.map((provider
 export const getProviders = (): readonly ProviderDefinition[] => PROVIDERS;
 
 export const getProviderById = (providerId: string): ProviderDefinition | undefined => providerById.get(providerId);
+
+export const getPiProviderById = (providerId: string): Provider | undefined => piProviderById.get(providerId);

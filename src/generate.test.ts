@@ -220,4 +220,125 @@ describe('generate', () => {
 		expect(firstTransferUpdate.responseChars).toBe(0);
 		expect(finalTransferUpdate).toMatchObject({promptChars: firstTransferUpdate.promptChars, responseChars: 2});
 	});
+
+	test('retries once when first response has empty content', async () => {
+		let attempt = 0;
+		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
+			const response =
+				attempt++ === 0
+					? {
+							choices: [{finish_reason: 'length', message: {reasoning: 'internal thinking'}}],
+						}
+					: {
+							choices: [{finish_reason: 'stop', message: {content: 'return a + b;'}}],
+						};
+
+			if (attempt === 2) {
+				const [firstMessage] = request.messages;
+				if (!firstMessage) {
+					throw new TypeError('retry request should include one message');
+				}
+				expect(firstMessage.content).toContain('CRITICAL OUTPUT REQUIREMENT:');
+			}
+
+			const resolved = await Promise.resolve(response);
+			return resolved;
+		};
+
+		const result = await generate(problem, {
+			model: 'test-model',
+			createCompletion,
+		});
+
+		expect(result).toEqual({kind: 'changed-files-v1', files: [{path: 'solution.ts', content: 'return a + b;'}]});
+	});
+
+	test('throws when retry response still has empty content', async () => {
+		let attempt = 0;
+		const createCompletion: GenerateOptions['createCompletion'] = async () => {
+			attempt += 1;
+			const response = await Promise.resolve({
+				choices: [{finish_reason: 'length', message: {reasoning: 'still thinking'}}],
+			});
+			return response;
+		};
+
+		await expect(
+			generate(problem, {
+				model: 'test-model',
+				createCompletion,
+			}),
+		).rejects.toThrow('Empty response for problem: sum');
+		expect(attempt).toBe(2);
+	});
+
+	test('does not send completion token cap by default', async () => {
+		let capturedRequest: {max_completion_tokens?: number} | undefined;
+		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
+			capturedRequest = request;
+			const response = await Promise.resolve({
+				choices: [{message: {content: 'return a + b;'}}],
+			});
+			return response;
+		};
+
+		await generate(problem, {
+			model: 'test-model',
+			createCompletion,
+		});
+
+		expect(capturedRequest).toBeDefined();
+		if (typeof capturedRequest === 'undefined') {
+			throw new TypeError('expected request to be captured');
+		}
+		expect('max_completion_tokens' in capturedRequest).toBe(false);
+	});
+
+	test('uses minimal reasoning effort when thinking is off for OpenAI providers', async () => {
+		let capturedRequest: {reasoning_effort?: string} | undefined;
+		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
+			capturedRequest = request;
+			const response = await Promise.resolve({
+				choices: [{message: {content: 'return a + b;'}}],
+			});
+			return response;
+		};
+
+		await generate(problem, {
+			provider: 'openai',
+			thinking: 'off',
+			model: 'test-model',
+			createCompletion,
+		});
+
+		expect(capturedRequest).toBeDefined();
+		if (typeof capturedRequest === 'undefined') {
+			throw new TypeError('expected request to be captured');
+		}
+		expect(capturedRequest.reasoning_effort).toBe('minimal');
+	});
+
+	test('does not send reasoning effort when thinking is on', async () => {
+		let capturedRequest: {reasoning_effort?: string} | undefined;
+		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
+			capturedRequest = request;
+			const response = await Promise.resolve({
+				choices: [{message: {content: 'return a + b;'}}],
+			});
+			return response;
+		};
+
+		await generate(problem, {
+			provider: 'openai',
+			thinking: 'on',
+			model: 'test-model',
+			createCompletion,
+		});
+
+		expect(capturedRequest).toBeDefined();
+		if (typeof capturedRequest === 'undefined') {
+			throw new TypeError('expected request to be captured');
+		}
+		expect('reasoning_effort' in capturedRequest).toBe(false);
+	});
 });

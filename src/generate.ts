@@ -21,8 +21,10 @@ const changedFilesArtifactSchema = z.object({
 
 type ChatCompletionResponse = {
 	choices: {
+		finish_reason?: string | null;
 		message?: {
 			content?: string | null;
+			reasoning?: string | null;
 		};
 	}[];
 };
@@ -30,7 +32,8 @@ type ChatCompletionResponse = {
 type CompletionRequest = {
 	model: string;
 	temperature: number;
-	max_completion_tokens: number;
+	reasoning_effort?: 'minimal';
+	max_completion_tokens?: number;
 	messages: {role: 'user'; content: string}[];
 };
 
@@ -44,6 +47,7 @@ type CreateCompletion = (request: CompletionRequest, options: CompletionOptions)
 export type GenerateOptions = {
 	model: string;
 	provider?: string;
+	thinking?: 'on' | 'off';
 	ollamaUrl?: string;
 	apiKey?: string;
 	oauthToken?: string;
@@ -100,8 +104,25 @@ const resolveLlmTimeoutSecs = (llmTimeoutSecs: number): number => {
 	return llmTimeoutSecs;
 };
 
+const resolveReasoningEffort = (thinking: 'on' | 'off', provider?: string): 'minimal' | undefined => {
+	if (thinking === 'on') {
+		return undefined;
+	}
+
+	if (provider === 'openai' || provider === 'openai-codex' || provider === 'openrouter') {
+		return 'minimal';
+	}
+
+	return undefined;
+};
+
 const TIMEOUT_ERROR_MESSAGE = 'Request timed out.';
-const DEFAULT_MAX_COMPLETION_TOKENS = 8192;
+const EMPTY_RESPONSE_RETRY_SUFFIX = [
+	'CRITICAL OUTPUT REQUIREMENT:',
+	'Return final TypeScript code only in message.content.',
+	'Do not use reasoning text as your final answer.',
+	'Do not include markdown fences, comments, or explanations.',
+].join('\n');
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -154,6 +175,30 @@ const printDebugBlock = (header: string, body: string, metadata?: readonly strin
 	console.log(DEBUG_CONTENT_RULE);
 	console.log(body);
 	console.log(DEBUG_SECTION_RULE);
+};
+
+const readResponseText = (response: ChatCompletionResponse): string | undefined => {
+	const [firstChoice] = response.choices;
+	const message = firstChoice && 'message' in firstChoice ? firstChoice.message : undefined;
+	const text = message && 'content' in message ? message.content : undefined;
+	return typeof text === 'string' && text.trim().length > 0 ? text : undefined;
+};
+
+const buildResponseDebugMetadata = (response: ChatCompletionResponse, problemName: string): readonly string[] => {
+	const [firstChoice] = response.choices;
+	const finishReason = firstChoice && 'finish_reason' in firstChoice ? firstChoice.finish_reason : undefined;
+	const message = firstChoice && 'message' in firstChoice ? firstChoice.message : undefined;
+	const content = message && 'content' in message ? message.content : undefined;
+	const reasoning = message && 'reasoning' in message ? message.reasoning : undefined;
+	const contentLength = typeof content === 'string' ? content.length : 0;
+	const reasoningLength = typeof reasoning === 'string' ? reasoning.length : 0;
+
+	return [
+		`problem: ${problemName}`,
+		`finish_reason: ${typeof finishReason === 'string' ? finishReason : 'unknown'}`,
+		`content_length: ${contentLength}`,
+		`reasoning_length: ${reasoningLength}`,
+	];
 };
 
 /*
@@ -225,10 +270,11 @@ export const generate = async (problem: Problem, options: GenerateOptions): Prom
 	const requestTimeoutMs = llmTimeoutSecs * 1000;
 	const ollamaUrl = options.ollamaUrl ?? DEFAULT_OLLAMA_URL;
 	const completion = options.createCompletion ?? createCompletionForUrl(ollamaUrl, authKey);
+	const reasoningEffort = resolveReasoningEffort(options.thinking ?? 'off', options.provider);
 	const request: CompletionRequest = {
 		model: options.model,
 		temperature: 0,
-		max_completion_tokens: DEFAULT_MAX_COMPLETION_TOKENS,
+		...(typeof reasoningEffort === 'string' ? {reasoning_effort: reasoningEffort} : {}),
 		messages: [
 			{
 				role: 'user',
@@ -237,26 +283,47 @@ export const generate = async (problem: Problem, options: GenerateOptions): Prom
 		],
 	};
 
-	const promptChars = prompt.length;
+	let promptChars = prompt.length;
 	setTransferProgress({promptChars, responseChars: 0});
 
-	const res = await completion(request, {timeout: requestTimeoutMs, signal: AbortSignal.timeout(requestTimeoutMs)}).catch((error: unknown) =>
+	const firstResponse = await completion(request, {timeout: requestTimeoutMs, signal: AbortSignal.timeout(requestTimeoutMs)}).catch((error: unknown) =>
 		normalizeTimeoutError(error),
 	);
+	let text = readResponseText(firstResponse);
 
-	const [firstChoice] = res.choices;
-	const message = firstChoice && 'message' in firstChoice ? firstChoice.message : undefined;
-	const text = message && 'content' in message ? message.content : undefined;
-	if (typeof text !== 'string') {
+	if (options.debug === true) {
+		printDebugBlock('LLM response', text ?? '', buildResponseDebugMetadata(firstResponse, problem.name));
+	}
+
+	if (typeof text === 'undefined') {
+		const retryPrompt = `${prompt}\n\n${EMPTY_RESPONSE_RETRY_SUFFIX}`;
+		const retryRequest: CompletionRequest = {
+			...request,
+			messages: [{role: 'user', content: retryPrompt}],
+		};
+		promptChars += retryPrompt.length;
+		setTransferProgress({promptChars, responseChars: 0});
+
+		if (options.debug === true) {
+			printDebugBlock('LLM retry request', retryPrompt, [`problem: ${problem.name}`, `model: ${options.model}`]);
+		}
+
+		const retryResponse = await completion(retryRequest, {timeout: requestTimeoutMs, signal: AbortSignal.timeout(requestTimeoutMs)}).catch((error: unknown) =>
+			normalizeTimeoutError(error),
+		);
+		text = readResponseText(retryResponse);
+
+		if (options.debug === true) {
+			printDebugBlock('LLM retry response', text ?? '', buildResponseDebugMetadata(retryResponse, problem.name));
+		}
+	}
+
+	if (typeof text === 'undefined') {
 		throw new TypeError(`Empty response for problem: ${problem.name}`);
 	}
 
 	setTransferProgress({promptChars, responseChars: text.length});
 	setPhase('running');
-
-	if (options.debug === true) {
-		printDebugBlock('LLM response', text, [`problem: ${problem.name}`]);
-	}
 
 	return parseArtifact(text, fallbackPath);
 };

@@ -20,6 +20,7 @@ import {type Problem, type Result} from './types.ts';
 export type ExecuteRunOptions = {
 	model: string;
 	provider?: string;
+	thinking?: 'on' | 'off';
 	debug: boolean;
 	llmTimeoutSecs: number;
 	vitestTimeoutSecs: number;
@@ -169,6 +170,7 @@ export const executeProblems = async (problems: Problem[], options: ExecuteRunOp
 			result = await solveProblem(problem, {
 				model: options.model,
 				...(typeof options.provider === 'string' ? {provider: options.provider} : {}),
+				thinking: options.thinking ?? 'off',
 				ollamaUrl: options.ollamaUrl,
 				...(typeof options.apiKey === 'string' ? {apiKey: options.apiKey} : {}),
 				...(typeof options.oauthToken === 'string' ? {oauthToken: options.oauthToken} : {}),

@@ -26,6 +26,7 @@ node dist/index.js --model gemma4:31b-it-q4_K_M
 ### CLI Options
 
 - `--model <model>`: Model identifier to run. You can pass a bare model id (uses default connection) or `provider/model`. For `report`, pass `all` to explicitly rebuild reports for every model result file.
+- `--thinking <on|off>`: Configure provider reasoning effort hints. Default: `off`.
 - `--debug`: Print the full LLM request and raw response for each problem.
 - `--compress`: Store JSON results as `.json.gz` (default: `false`, stores plain `.json`).
 - `--llm-timeout <seconds>`: Timeout for each LLM response in seconds. Default: `120` (2 minutes).
@@ -36,7 +37,7 @@ node dist/index.js --model gemma4:31b-it-q4_K_M
 
 ### CLI Commands
 
-- `login [provider]`: Create or update a provider connection. Supports `ollama` plus PI provider IDs from `@mariozechner/pi-ai` (e.g. `openai`, `openai-codex`, `anthropic`, `github-copilot`, `openrouter`, `google-gemini-cli`, ...).
+- `login [provider]`: Create or update a provider connection. Supports `ollama` plus PI provider IDs from `@earendil-works/pi-ai` (e.g. `openai`, `openai-codex`, `anthropic`, `github-copilot`, `openrouter`, `google-gemini-cli`, ...).
 - `logout <connection>`: Remove a saved connection by id/name/provider.
 - `auth list`: List saved connections and show the active default.
 - `auth use <connection>`: Set the default connection used for bare model ids.

@@ -1,9 +1,9 @@
 import {type ExecuteRunOptions} from './run-execution.ts';
 import {getAuthConfigPath} from './config.ts';
-import {getOAuthApiKey} from '@mariozechner/pi-ai/oauth';
+import {createModels, InMemoryCredentialStore} from '@earendil-works/pi-ai';
 import {z} from 'zod';
 import {getConnectionByProvider, getDefaultConnection, loadAuthStore, saveAuthStore, type StoredOAuthCredentials, upsertConnection} from './auth-store.ts';
-import {getProviderById, type ProviderId} from './provider-registry.ts';
+import {getPiProviderById, getProviderById, type ProviderId} from './provider-registry.ts';
 
 export type ResolvedModel = {
 	connectionId: string;
@@ -105,13 +105,37 @@ export const resolveRuntimeAuth = async (resolvedModel: ResolvedModel, authPath:
 		throw new TypeError(`Connection ${resolvedModel.connectionName} is missing OAuth credential metadata.`);
 	}
 
-	const providerCredentials = {[resolvedModel.oauthProvider]: resolvedModel.oauthCredentials};
-	const oauthResult = await getOAuthApiKey(resolvedModel.oauthProvider, providerCredentials);
-	if (oauthResult === null) {
+	const provider = getPiProviderById(resolvedModel.oauthProvider);
+	if (typeof provider === 'undefined') {
+		throw new TypeError(`OAuth provider ${resolvedModel.oauthProvider} is not available.`);
+	}
+	if (typeof provider.auth.oauth === 'undefined') {
+		throw new TypeError(`OAuth provider ${resolvedModel.oauthProvider} is not available.`);
+	}
+
+	const {refresh, access, expires} = resolvedModel.oauthCredentials;
+	if (typeof refresh !== 'string' || typeof access !== 'string' || typeof expires !== 'number') {
+		throw new TypeError(`Connection ${resolvedModel.connectionName} has invalid OAuth credentials.`);
+	}
+	const credentialStore = new InMemoryCredentialStore();
+	await credentialStore.modify(resolvedModel.oauthProvider, async () => {
+		await Promise.resolve();
+		return {
+			...resolvedModel.oauthCredentials,
+			refresh,
+			access,
+			expires,
+			type: 'oauth',
+		};
+	});
+	const models = createModels({credentials: credentialStore});
+	models.setProvider(provider);
+	const authResult = await models.getAuth(resolvedModel.oauthProvider);
+	if (typeof authResult === 'undefined' || typeof authResult.auth.apiKey !== 'string') {
 		throw new TypeError(`No OAuth credentials found for ${resolvedModel.oauthProvider}. Run \`ai-ts-test-harness login ${resolvedModel.provider} --oauth\`.`);
 	}
 
-	const nextCredentials = toStoredOAuthCredentials(oauthResult.newCredentials);
+	const nextCredentials = toStoredOAuthCredentials(await credentialStore.read(resolvedModel.oauthProvider));
 
 	const store = loadAuthStore(authPath);
 	const matchingConnection = store.connections.find((connection) => connection.id === resolvedModel.connectionId);
@@ -137,8 +161,9 @@ export const resolveRuntimeAuth = async (resolvedModel: ResolvedModel, authPath:
 
 	return {
 		...resolvedModel,
+		baseUrl: authResult.auth.baseUrl ?? resolvedModel.baseUrl,
 		oauthCredentials: nextCredentials,
-		oauthToken: oauthResult.apiKey,
+		oauthToken: authResult.auth.apiKey,
 	};
 };
 

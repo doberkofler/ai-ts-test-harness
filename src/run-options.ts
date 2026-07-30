@@ -2,6 +2,7 @@ import {parseIntOption, parseRequiredOption} from './core/parsing.ts';
 
 export type RunCommandOptions = {
 	model: string;
+	thinking?: string;
 	debug: boolean;
 	compress: boolean;
 	overwriteResults: boolean;
@@ -14,6 +15,7 @@ export type RunCommandOptions = {
 
 export type ParsedRunCommandOptions = {
 	model: string;
+	thinking: 'on' | 'off';
 	debug: boolean;
 	compress: boolean;
 	overwriteResults: boolean;
@@ -28,10 +30,15 @@ export const parseRunCommandOptions = (options: RunCommandOptions): ParsedRunCom
 	const llmTimeoutSecs = parseIntOption(options.llmTimeoutSecs, {optionName: '--llm-timeout', minimum: 1});
 	const vitestTimeoutSecs = parseIntOption(options.vitestTimeoutSecs, {optionName: '--vitest-timeout', minimum: 1});
 	const cooldownTemp = parseIntOption(options.cooldownTemp, {optionName: '--cooldown-temp', minimum: 0});
+	const thinking = options.thinking ?? 'off';
+	if (thinking !== 'on' && thinking !== 'off') {
+		throw new TypeError(`Invalid --thinking value: ${thinking}`);
+	}
 	parseRequiredOption(options.model, '--model');
 
 	return {
 		model: options.model,
+		thinking,
 		debug: options.debug,
 		compress: options.compress,
 		overwriteResults: options.overwriteResults,
