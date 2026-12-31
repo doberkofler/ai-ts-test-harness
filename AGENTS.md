@@ -4,10 +4,14 @@ This document provides essential instructions for autonomous agents (like Cursor
 
 ## Build/Lint/Test
 
-- `pnpm run ci`: Runs lint, build, and all tests.
+- `pnpm run verify`: Runs typecheck, lint, knip, format check, build, and tests with coverage.
 - `pnpm run test`: Runs unit tests.
+- `pnpm run test:coverage`: Runs unit tests with coverage.
 - `pnpm exec vitest <file>`: Runs a specific test file.
-- `pnpm run lint`: Lints and formats the codebase (oxlint + oxfmt).
+- `pnpm run typecheck`: Type-checks source, tests, and configuration.
+- `pnpm run lint`: Lints the codebase with type-aware Oxlint.
+- `pnpm run format`: Formats the codebase with Oxfmt.
+- `pnpm run knip`: Checks for unused files, exports, and dependencies.
 - `pnpm run run`: Builds and runs the CLI harness.
 
 ## Project Overview
@@ -20,9 +24,14 @@ A modern project built with ai-ts-test-harness, emphasizing type safety, perform
 
 - **Install dependencies:** `pnpm install`
 - **Build project:** `pnpm run build`
-- **Lint code:** `pnpm run lint` (runs `tsc`, `oxlint`, and `oxfmt`)
-- **Run all tests:** `pnpm run test` (uses `vitest` with coverage)
-- **Run CI suite:** `pnpm run ci` (lint + build + test)
+- **Type check:** `pnpm run typecheck`
+- **Lint code:** `pnpm run lint` (type-aware `oxlint`)
+- **Format code:** `pnpm run format` (`oxfmt`)
+- **Check formatting:** `pnpm run format:check`
+- **Check unused code and dependencies:** `pnpm run knip`
+- **Run all tests:** `pnpm run test` (`vitest`)
+- **Run test coverage:** `pnpm run test:coverage` (`vitest` with coverage)
+- **Run verification suite:** `pnpm run verify` (typecheck + lint + knip + format check + build + test coverage)
 
 ### CLI Runtime Options
 
@@ -62,17 +71,17 @@ The CLI prints the resolved runtime parameters at startup to make debugging runs
 ### Language & Runtime
 
 - **TypeScript:** Strict mode is mandatory. Use explicit types for function boundaries.
-- **Node.js:** Targets >= 22.0.0.
+- **Node.js:** Targets >= 26.0.0.
 - **ESM:** The project uses ES Modules (`"type": "module"` in `package.json`).
 
 ### Imports
 
-- **Extensions:** Always use `.js` extensions in relative imports (e.g., `import { main } from './lib.js';`) to comply with ESM requirements in Node.js, even though source files are `.ts`.
+- **Extensions:** Use `.ts` extensions in relative imports (e.g., `import { main } from './lib.ts';`), matching the bundler TypeScript configuration.
 - **Built-ins:** Use the `node:` prefix for built-in modules (e.g., `import path from 'node:path';`).
 
 ### Formatting
 
-- **Tooling:** oxfmt is enforced via `pnpm run lint`.
+- **Tooling:** oxfmt is enforced via `pnpm run format:check` in `pnpm run verify`.
 - **Indentation:** Tabs are used for indentation.
 - **Quotes:** Single quotes for strings, except when double quotes prevent escaping.
 
@@ -86,7 +95,7 @@ The CLI prints the resolved runtime parameters at startup to make debugging runs
 
 - **Variables/Functions:** `camelCase`.
 - **Constants:** `UPPER_SNAKE_CASE`.
-- **Files:** `kebab-case.ts`.
+- **Files:** `camelCase.ts` for new modules; existing `kebab-case.ts` files remain unchanged.
 
 ### Error Handling
 
@@ -115,7 +124,7 @@ The CLI prints the resolved runtime parameters at startup to make debugging runs
 
 No task involving code changes is considered complete until the agent provides the following "Evidence of Done" in its final response:
 
-1. **CI Verification:** The agent MUST run `pnpm run ci` and include the full terminal output (showing `Found 0 warnings and 0 errors` and `Tests passed`).
+1. **Verification:** The agent MUST run `pnpm run verify` and include the full terminal output showing that typecheck, lint, knip, format check, build, and test coverage all pass.
 2. **Test Coverage:** The agent MUST ensure that all new code is covered by tests and all existing tests pass.
 
 **Failure to provide these logs means the task is INCOMPLETE.** The user is encouraged to reject any response that lacks this section.
@@ -123,5 +132,5 @@ No task involving code changes is considered complete until the agent provides t
 ## Git Workflow
 
 - **Conventional Commits:** Adhere to the specification (e.g., `feat:`, `fix:`, `chore:`, `test:`).
-- **Hooks:** Husky runs `pnpm run ci` on pre-commit. Do not bypass hooks.
+- **Hooks:** Husky runs `pnpm run verify` on pre-commit. Do not bypass hooks.
 - **Branches:** Use descriptive branch names like `feat/feature-name` or `fix/issue-description`.

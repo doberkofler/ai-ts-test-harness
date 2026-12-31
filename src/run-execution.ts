@@ -16,6 +16,7 @@ import {clearLiveLine, replaceLiveLine, supportsLiveLine, writeLiveLine} from '.
 import {inferFailureKindFromErrorText, isConnectivityErrorText} from './failure-kind.ts';
 import {solveProblem} from './solveProblem.ts';
 import {type Problem, type Result} from './types.ts';
+import {writeLine} from './output.ts';
 
 export type ExecuteRunOptions = {
 	model: string;
@@ -33,7 +34,7 @@ export type ExecuteRunOptions = {
 const MAX_COOLDOWN_WAIT_MS = 10 * 60 * 1000; // 10 minutes safety timeout
 const COOLDOWN_POLL_INTERVAL_MS = 2000;
 
-export const waitForCooldown = async (
+const waitForCooldown = async (
 	thresholdTemp: number,
 	deps: {
 		stream: NodeJS.WriteStream;
@@ -85,14 +86,14 @@ const summarizeErrorForDisplay = (error: string | undefined): string | undefined
 		return undefined;
 	}
 
-	const normalized = error.replaceAll(/\s+/g, ' ').trim();
+	const normalized = error.replaceAll(/\s+/gu, ' ').trim();
 	if (normalized.length === 0) {
 		return undefined;
 	}
 
-	if (/^\d{3}\s*<html/i.test(normalized) || normalized.includes('challenge-platform')) {
-		const statusMatch = /^(\d{3})\b/.exec(normalized);
-		const statusCode = statusMatch === null ? 'HTTP error' : statusMatch[1];
+	if (/^\d{3}\s*<html/iu.test(normalized) || normalized.includes('challenge-platform')) {
+		const statusMatch = /^(?<status>\d{3})\b/u.exec(normalized);
+		const statusCode = statusMatch?.groups?.['status'] ?? 'HTTP error';
 		return `${statusCode} provider challenge page (auth/session rejected)`;
 	}
 
@@ -110,23 +111,193 @@ type ExecuteProblemsDeps = {
 	onProblemComplete?: (results: Result[]) => void | Promise<void>;
 };
 
+const buildSolveProblemOptions = (options: ExecuteRunOptions): Omit<Parameters<typeof solveProblem>[1], 'onPhaseChange' | 'onTransferProgress'> => ({
+	model: options.model,
+	...(typeof options.provider === 'string' ? {provider: options.provider} : {}),
+	thinking: options.thinking ?? 'off',
+	ollamaUrl: options.ollamaUrl,
+	...(typeof options.apiKey === 'string' ? {apiKey: options.apiKey} : {}),
+	...(typeof options.oauthToken === 'string' ? {oauthToken: options.oauthToken} : {}),
+	debug: options.debug,
+	llmTimeoutSecs: options.llmTimeoutSecs,
+	vitestTimeoutSecs: options.vitestTimeoutSecs,
+});
+
+const computeEstimatedRemainingMs = (input: {observedDurationsMs: readonly number[]; remainingProblemCount: number; elapsedMs: number}): number | undefined => {
+	const {observedDurationsMs, remainingProblemCount, elapsedMs} = input;
+	if (observedDurationsMs.length === 0) {
+		return undefined;
+	}
+
+	const completedSum = observedDurationsMs.reduce((sum, durationMs) => sum + durationMs, 0);
+	const averageProblemDurationMs = completedSum / observedDurationsMs.length;
+	if (!Number.isFinite(averageProblemDurationMs) || averageProblemDurationMs <= 0) {
+		return undefined;
+	}
+
+	const estimatedCurrentRemainingMs = Math.max(0, averageProblemDurationMs - elapsedMs);
+	const estimatedFutureProblemsMs = averageProblemDurationMs * remainingProblemCount;
+	return Math.max(0, Math.round(estimatedCurrentRemainingMs + estimatedFutureProblemsMs));
+};
+
+type SolveProblemWithProgressInput = {
+	problem: Problem;
+	options: ExecuteRunOptions;
+	problemDisplayName: string;
+	showLiveTimer: boolean;
+	stream: NodeJS.WriteStream;
+	now: () => number;
+	setIntervalFn: (callback: () => void, delayMs: number) => ReturnType<typeof setInterval>;
+	clearIntervalFn: (timerId: ReturnType<typeof setInterval>) => void;
+	observedProblemDurationsMs: readonly number[];
+	remainingProblemCount: number;
+};
+
+const solveProblemWithProgress = async (input: SolveProblemWithProgressInput): Promise<Result> => {
+	const startedAt = input.now();
+	let currentPhase: RunPhase = 'running';
+	let currentTransferStats: RunTransferStats = {promptChars: 0, responseChars: 0};
+	const buildLiveLine = (): string => {
+		const elapsedMs = input.now() - startedAt;
+		return formatRunningLiveLine(input.problemDisplayName, elapsedMs, {
+			phase: currentPhase,
+			transferStats: currentPhase === 'testing' ? undefined : currentTransferStats,
+			etaMs: computeEstimatedRemainingMs({
+				observedDurationsMs: input.observedProblemDurationsMs,
+				remainingProblemCount: input.remainingProblemCount,
+				elapsedMs,
+			}),
+		});
+	};
+
+	let timerId: ReturnType<typeof setInterval> | undefined;
+	if (input.showLiveTimer) {
+		writeLiveLine(input.stream, buildLiveLine());
+		timerId = input.setIntervalFn(() => {
+			replaceLiveLine(input.stream, buildLiveLine());
+		}, 1000);
+	}
+
+	try {
+		return await solveProblem(input.problem, {
+			...buildSolveProblemOptions(input.options),
+			onPhaseChange: (phase) => {
+				currentPhase = phase;
+				if (input.showLiveTimer) {
+					replaceLiveLine(input.stream, buildLiveLine());
+				}
+			},
+			onTransferProgress: (stats) => {
+				currentTransferStats = stats;
+			},
+		});
+	} finally {
+		if (typeof timerId !== 'undefined') {
+			input.clearIntervalFn(timerId);
+			clearLiveLine(input.stream);
+		}
+	}
+};
+
+type CompletedProblemLogInput = {
+	log: (message: string) => void;
+	result: Result;
+	problemDisplayName: string;
+	index: number;
+	total: number;
+	preferUnicode: boolean;
+};
+
+const logCompletedProblem = ({log, result, problemDisplayName, index, total, preferUnicode}: CompletedProblemLogInput): string | undefined => {
+	const failureKind = classifyFailureKind(result);
+	const errorSummary = summarizeErrorForDisplay(result.error);
+	const detail = result.passed ? formatLlmMetricsSummary(result.llm_metrics) : `[${failureKind}]`;
+	log(
+		formatCompletedProblemLine({
+			index,
+			total,
+			name: problemDisplayName,
+			passed: result.passed,
+			durationMs: result.llm_metrics.llm_duration_ms,
+			preferUnicode,
+			detail,
+		}),
+	);
+	if (!result.passed && typeof errorSummary === 'string') {
+		log(`Error: ${errorSummary}`);
+	}
+	return errorSummary;
+};
+
+type CooldownStepInput = {
+	cooldownTempThreshold: number;
+	hasRemainingUnfinishedProblem: boolean;
+	showLiveTimer: boolean;
+	stream: NodeJS.WriteStream;
+	log: (message: string) => void;
+	sleepMs: (durationMs: number) => Promise<void>;
+	now: () => number;
+};
+
+const maybeWaitForCooldown = async (input: CooldownStepInput): Promise<void> => {
+	if (input.cooldownTempThreshold <= 0 || !input.hasRemainingUnfinishedProblem) {
+		return;
+	}
+
+	if (input.showLiveTimer) {
+		const [currentCpuTemp, currentGpuTemp] = await Promise.all([getCpuTemperature(), getGpuTemperature()]);
+		writeLiveLine(input.stream, formatCooldownLiveLine(Math.max(currentCpuTemp ?? -1, currentGpuTemp ?? -1), input.cooldownTempThreshold));
+	}
+
+	await waitForCooldown(input.cooldownTempThreshold, {
+		stream: input.stream,
+		log: input.log,
+		sleepMs: input.sleepMs,
+		showLiveTimer: input.showLiveTimer,
+		now: input.now,
+	});
+
+	if (input.showLiveTimer) {
+		clearLiveLine(input.stream);
+	}
+};
+
+type ResolvedExecuteDeps = {
+	initialResults: Result[];
+	onProblemComplete: ExecuteProblemsDeps['onProblemComplete'];
+	stream: NodeJS.WriteStream;
+	log: (message: string) => void;
+	now: () => number;
+	sleepMs: (durationMs: number) => Promise<void>;
+	setIntervalFn: (callback: () => void, delayMs: number) => ReturnType<typeof setInterval>;
+	clearIntervalFn: (timerId: ReturnType<typeof setInterval>) => void;
+};
+
+const resolveExecuteDeps = (deps: ExecuteProblemsDeps): ResolvedExecuteDeps => ({
+	initialResults: deps.initialResults ?? [],
+	onProblemComplete: deps.onProblemComplete,
+	stream: deps.stream ?? process.stdout,
+	log: deps.log ?? writeLine,
+	now: deps.now ?? Date.now,
+	sleepMs: deps.sleepMs ?? sleep,
+	setIntervalFn: deps.setIntervalFn ?? setInterval,
+	clearIntervalFn: deps.clearIntervalFn ?? clearInterval,
+});
+
+const collectObservedDurations = (results: readonly Result[]): number[] =>
+	results.map((result) => result.llm_metrics.llm_duration_ms).filter((durationMs) => Number.isFinite(durationMs) && durationMs >= 0);
+
+const isFatalConnectivityFailure = (result: Result): boolean => !result.passed && isConnectivityErrorText(result.error);
+
 export const executeProblems = async (problems: Problem[], options: ExecuteRunOptions, deps: ExecuteProblemsDeps = {}): Promise<Result[]> => {
-	const {initialResults = [], onProblemComplete} = deps;
+	const {initialResults, onProblemComplete, stream, log, now, sleepMs, setIntervalFn, clearIntervalFn} = resolveExecuteDeps(deps);
 	const results: Result[] = [...initialResults];
-	const stream = deps.stream ?? process.stdout;
-	const log = deps.log ?? console.log;
-	const now = deps.now ?? Date.now;
-	const sleepMs = deps.sleepMs ?? sleep;
-	const setIntervalFn = deps.setIntervalFn ?? setInterval;
-	const clearIntervalFn = deps.clearIntervalFn ?? clearInterval;
 	const startedAtMs = now();
 	const preferUnicode = stream.isTTY;
 	const showLiveTimer = supportsLiveLine(stream) && !options.debug;
 	const completedProblemResults = new Map(initialResults.map((result) => [result.problem, result]));
 	const pendingProblems = problems.filter((problem) => !completedProblemResults.has(problem.name));
-	const observedProblemDurationsMs = initialResults
-		.map((result) => result.llm_metrics.llm_duration_ms)
-		.filter((durationMs) => Number.isFinite(durationMs) && durationMs >= 0);
+	const observedProblemDurationsMs = collectObservedDurations(initialResults);
 
 	for (const [index, problem] of pendingProblems.entries()) {
 		const problemDisplayName = formatProblemDisplayName(problem.category, problem.name);
@@ -135,115 +306,48 @@ export const executeProblems = async (problems: Problem[], options: ExecuteRunOp
 			log(formatProblemStartLine(index, pendingProblems.length, problemDisplayName));
 		}
 
-		const startedAt = now();
-		let currentPhase: RunPhase = 'running';
-		let currentTransferStats: RunTransferStats = {promptChars: 0, responseChars: 0};
-		const computeEtaMs = (): number | undefined => {
-			if (observedProblemDurationsMs.length === 0) {
-				return undefined;
-			}
+		// oxlint-disable-next-line no-await-in-loop
+		const result = await solveProblemWithProgress({
+			problem,
+			options,
+			problemDisplayName,
+			showLiveTimer,
+			stream,
+			now,
+			setIntervalFn,
+			clearIntervalFn,
+			observedProblemDurationsMs,
+			remainingProblemCount: pendingProblems.length - (index + 1),
+		});
 
-			const completedSum = observedProblemDurationsMs.reduce((sum, durationMs) => sum + durationMs, 0);
-			const averageProblemDurationMs = completedSum / observedProblemDurationsMs.length;
-			if (!Number.isFinite(averageProblemDurationMs) || averageProblemDurationMs <= 0) {
-				return undefined;
-			}
-
-			const elapsedMs = now() - startedAt;
-			const remainingAfterCurrent = pendingProblems.length - (index + 1);
-			const estimatedCurrentRemainingMs = Math.max(0, averageProblemDurationMs - elapsedMs);
-			const estimatedFutureProblemsMs = averageProblemDurationMs * remainingAfterCurrent;
-			return Math.max(0, Math.round(estimatedCurrentRemainingMs + estimatedFutureProblemsMs));
-		};
-		const transferStatsForLiveLine = (): RunTransferStats | undefined => (currentPhase === 'testing' ? undefined : currentTransferStats);
-		let timerId: ReturnType<typeof setInterval> | undefined;
-		if (showLiveTimer) {
-			writeLiveLine(stream, formatRunningLiveLine(problemDisplayName, 0, currentPhase, transferStatsForLiveLine(), computeEtaMs()));
-			timerId = setIntervalFn(() => {
-				replaceLiveLine(stream, formatRunningLiveLine(problemDisplayName, now() - startedAt, currentPhase, transferStatsForLiveLine(), computeEtaMs()));
-			}, 1000);
-		}
-
-		let result: Result;
-		try {
-			// oxlint-disable-next-line no-await-in-loop
-			result = await solveProblem(problem, {
-				model: options.model,
-				...(typeof options.provider === 'string' ? {provider: options.provider} : {}),
-				thinking: options.thinking ?? 'off',
-				ollamaUrl: options.ollamaUrl,
-				...(typeof options.apiKey === 'string' ? {apiKey: options.apiKey} : {}),
-				...(typeof options.oauthToken === 'string' ? {oauthToken: options.oauthToken} : {}),
-				debug: options.debug,
-				llmTimeoutSecs: options.llmTimeoutSecs,
-				vitestTimeoutSecs: options.vitestTimeoutSecs,
-				onPhaseChange: (phase) => {
-					currentPhase = phase;
-					if (showLiveTimer) {
-						replaceLiveLine(stream, formatRunningLiveLine(problemDisplayName, now() - startedAt, currentPhase, transferStatsForLiveLine(), computeEtaMs()));
-					}
-				},
-				onTransferProgress: (stats) => {
-					currentTransferStats = stats;
-				},
-			});
-		} finally {
-			if (typeof timerId !== 'undefined') {
-				clearIntervalFn(timerId);
-				clearLiveLine(stream);
-			}
-		}
-
-		const failureKind = classifyFailureKind(result);
-		const errorSummary = summarizeErrorForDisplay(result.error);
-		const detail = result.passed ? formatLlmMetricsSummary(result.llm_metrics) : `[${failureKind}]`;
-		log(
-			formatCompletedProblemLine({
-				index,
-				total: pendingProblems.length,
-				name: problemDisplayName,
-				passed: result.passed,
-				durationMs: result.llm_metrics.llm_duration_ms,
-				preferUnicode,
-				detail,
-			}),
-		);
-		if (!result.passed && typeof errorSummary === 'string') {
-			log(`Error: ${errorSummary}`);
-		}
+		const errorSummary = logCompletedProblem({
+			log,
+			result,
+			problemDisplayName,
+			index,
+			total: pendingProblems.length,
+			preferUnicode,
+		});
 		results.push(result);
 		completedProblemResults.set(problem.name, result);
 		observedProblemDurationsMs.push(result.llm_metrics.llm_duration_ms);
-		if (typeof onProblemComplete === 'function') {
-			// oxlint-disable-next-line no-await-in-loop
-			await onProblemComplete([...results]);
-		}
+		// oxlint-disable-next-line no-await-in-loop
+		await onProblemComplete?.([...results]);
 
-		if (!result.passed && isConnectivityErrorText(result.error)) {
+		if (isFatalConnectivityFailure(result)) {
 			throw new TypeError(`Model connection failed while solving ${problemDisplayName}: ${errorSummary ?? 'provider authentication or connectivity error'}`);
 		}
 
-		const hasRemainingUnfinishedProblem = index < pendingProblems.length - 1;
-		if (options.cooldownTempThreshold > 0 && hasRemainingUnfinishedProblem) {
-			if (showLiveTimer) {
-				// oxlint-disable-next-line no-await-in-loop
-				const [currentCpuTemp, currentGpuTemp] = await Promise.all([getCpuTemperature(), getGpuTemperature()]);
-				writeLiveLine(stream, formatCooldownLiveLine(Math.max(currentCpuTemp ?? -1, currentGpuTemp ?? -1), options.cooldownTempThreshold));
-			}
-
-			// oxlint-disable-next-line no-await-in-loop
-			await waitForCooldown(options.cooldownTempThreshold, {
-				stream,
-				log,
-				sleepMs,
-				showLiveTimer,
-				now,
-			});
-
-			if (showLiveTimer) {
-				clearLiveLine(stream);
-			}
-		}
+		// oxlint-disable-next-line no-await-in-loop
+		await maybeWaitForCooldown({
+			cooldownTempThreshold: options.cooldownTempThreshold,
+			hasRemainingUnfinishedProblem: index < pendingProblems.length - 1,
+			showLiveTimer,
+			stream,
+			log,
+			sleepMs,
+			now,
+		});
 	}
 
 	log('');

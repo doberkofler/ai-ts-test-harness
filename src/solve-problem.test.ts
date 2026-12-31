@@ -1,4 +1,4 @@
-import {describe, expect, test, vi, beforeEach} from 'vitest';
+import {describe, expect, it, vi, beforeEach} from 'vitest';
 import {type GenerateOptions} from './generate.ts';
 import {type ChangedFilesArtifact, type Problem, type ProblemExecutionResult} from './types.ts';
 
@@ -35,7 +35,7 @@ describe('solveProblem', () => {
 		runProblemMock.mockReset();
 	});
 
-	test('generates code, runs tests, and returns execution result', async () => {
+	it('generates code, runs tests, and returns execution result', async () => {
 		generateMock.mockResolvedValue(generatedArtifact);
 		runProblemMock.mockResolvedValue({
 			problem: 'sum',
@@ -49,11 +49,11 @@ describe('solveProblem', () => {
 		expect(generateMock).toHaveBeenCalledExactlyOnceWith(problem, expect.objectContaining({model: 'test-model'}));
 		expect(runProblemMock).toHaveBeenCalledExactlyOnceWith(problem, generatedArtifact, {debug: false});
 		expect(result.passed).toBe(true);
-		expect(result.artifact).toEqual({kind: 'changed-files-v1', files: [{path: 'src/sum.ts', content: 'updated'}]});
+		expect(result.artifact).toStrictEqual({kind: 'changed-files-v1', files: [{path: 'src/sum.ts', content: 'updated'}]});
 		expect(result.llm_metrics.llm_duration_ms).toBeGreaterThanOrEqual(0);
 	});
 
-	test('returns failed result when generation throws', async () => {
+	it('returns failed result when generation throws', async () => {
 		generateMock.mockRejectedValue(new Error('llm unavailable'));
 
 		const result = await solveProblem(problem, {model: 'test-model'});
@@ -68,7 +68,7 @@ describe('solveProblem', () => {
 		expect(runProblemMock).not.toHaveBeenCalled();
 	});
 
-	test('returns failed result when runner throws non-error value', async () => {
+	it('returns failed result when runner throws non-error value', async () => {
 		generateMock.mockResolvedValue(generatedArtifact);
 		runProblemMock.mockRejectedValue('runner crashed');
 
@@ -83,7 +83,7 @@ describe('solveProblem', () => {
 		});
 	});
 
-	test('emits running and testing phases in order', async () => {
+	it('emits running and testing phases in order', async () => {
 		const phases: string[] = [];
 		generateMock.mockImplementation(async (_problem, options) => {
 			await Promise.resolve();
@@ -106,10 +106,17 @@ describe('solveProblem', () => {
 			},
 		});
 
-		expect(phases).toEqual(['running', 'testing']);
+		expect(phases).toStrictEqual(['running', 'testing']);
+	});
+});
+
+describe('solveProblem phases and timing', () => {
+	beforeEach(() => {
+		generateMock.mockReset();
+		runProblemMock.mockReset();
 	});
 
-	test('records llm duration independently from test execution time', async () => {
+	it('records llm duration independently from test execution time', async () => {
 		generateMock.mockResolvedValue(generatedArtifact);
 		runProblemMock.mockImplementation(async () => {
 			await Promise.resolve();
@@ -132,7 +139,7 @@ describe('solveProblem', () => {
 		}
 	});
 
-	test('stores average tokens per second from llm wait time only', async () => {
+	it('stores average tokens per second from llm wait time only', async () => {
 		generateMock.mockImplementation(async (_problem, options) => {
 			if (typeof options.onTransferProgress === 'function') {
 				options.onTransferProgress({promptChars: 1200, responseChars: 400});

@@ -4,7 +4,7 @@ import {builtinProviders} from '@earendil-works/pi-ai/providers/all';
 
 export type ProviderId = string;
 
-export type ProviderAuthKind = 'none' | 'api-key' | 'oauth' | 'oauth-or-api-key';
+type ProviderAuthKind = 'none' | 'api-key' | 'oauth' | 'oauth-or-api-key';
 
 export type ProviderDefinition = {
 	id: ProviderId;
@@ -21,7 +21,10 @@ const piProviders: ProviderDefinition[] = piProviderList.map((provider) => {
 	const [firstModel] = models;
 	const modelBaseUrl = typeof firstModel === 'undefined' ? undefined : firstModel.baseUrl;
 	const defaultBaseUrl = provider.baseUrl ?? modelBaseUrl ?? 'https://api.openai.com/v1';
-	const auth: ProviderAuthKind = provider.id === 'openrouter' ? 'oauth-or-api-key' : typeof provider.auth.oauth === 'undefined' ? 'api-key' : 'oauth';
+	// PI now exposes OAuth for the `openai` provider as well, but this harness keeps
+	// API-key login for `openai` and uses `openai-codex` for subscription OAuth.
+	const auth: ProviderAuthKind =
+		provider.id === 'openrouter' ? 'oauth-or-api-key' : typeof provider.auth.oauth === 'undefined' || provider.id === 'openai' ? 'api-key' : 'oauth';
 
 	return {
 		id: provider.id,

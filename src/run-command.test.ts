@@ -1,8 +1,8 @@
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import path from 'node:path';
 import {gunzipSync} from 'node:zlib';
-import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {parseResultsFile} from './report.ts';
 import {type Problem, type Result} from './types.ts';
 import {formatResultsFile} from './results-file.ts';
@@ -41,66 +41,74 @@ const makeProblem = (name: string, category: string): Problem => ({
 	tests: [],
 });
 
-describe('runCommand', () => {
-	let tempDir = '';
-	let originalCwd = '';
-	let originalHome = '';
+let tempDir = '';
+let originalCwd = '';
+let originalHome = '';
 
+const beginTempWorkspace = (): void => {
+	tempDir = mkdtempSync(path.join(tmpdir(), 'run-command-'));
+	originalCwd = process.cwd();
+	originalHome = process.env['HOME'] ?? '';
+	process.env['HOME'] = tempDir;
+	process.chdir(tempDir);
+	mkdirSync(path.join(tempDir, '.ai-ts-test-harness'), {recursive: true});
+	writeFileSync(
+		path.join(tempDir, '.ai-ts-test-harness', 'auth.json'),
+		`${JSON.stringify(
+			{
+				version: 1,
+				defaultConnectionId: 'ollama:ollama',
+				connections: [
+					{
+						id: 'ollama:ollama',
+						name: 'ollama',
+						provider: 'ollama',
+						baseUrl: 'http://localhost:11434/v1',
+						authType: 'none',
+						createdAt: '2026-01-01T00:00:00.000Z',
+						updatedAt: '2026-01-01T00:00:00.000Z',
+					},
+				],
+			},
+			undefined,
+			2,
+		)}\n`,
+		'utf8',
+	);
+	loadProblemsMock.mockReset();
+	executeProblemsMock.mockReset();
+	getSystemInfoMock.mockReset();
+	getSystemInfoMock.mockResolvedValue({
+		hostname: 'host-a',
+		os: 'darwin 24.0.0 (arm64)',
+		cpu: 'CPU',
+		ram_gb: 64,
+		gpu: 'GPU',
+	});
+};
+
+const endTempWorkspace = (): void => {
+	process.chdir(originalCwd);
+	process.env['HOME'] = originalHome;
+	if (tempDir.length > 0) {
+		rmSync(tempDir, {recursive: true, force: true});
+	}
+};
+
+describe('runCommand', () => {
 	beforeEach(() => {
-		tempDir = mkdtempSync(join(tmpdir(), 'run-command-'));
-		originalCwd = process.cwd();
-		originalHome = process.env['HOME'] ?? '';
-		process.env['HOME'] = tempDir;
-		process.chdir(tempDir);
-		mkdirSync(join(tempDir, '.ai-ts-test-harness'), {recursive: true});
-		writeFileSync(
-			join(tempDir, '.ai-ts-test-harness', 'auth.json'),
-			`${JSON.stringify(
-				{
-					version: 1,
-					defaultConnectionId: 'ollama:ollama',
-					connections: [
-						{
-							id: 'ollama:ollama',
-							name: 'ollama',
-							provider: 'ollama',
-							baseUrl: 'http://localhost:11434/v1',
-							authType: 'none',
-							createdAt: '2026-01-01T00:00:00.000Z',
-							updatedAt: '2026-01-01T00:00:00.000Z',
-						},
-					],
-				},
-				undefined,
-				2,
-			)}\n`,
-			'utf8',
-		);
-		loadProblemsMock.mockReset();
-		executeProblemsMock.mockReset();
-		getSystemInfoMock.mockReset();
-		getSystemInfoMock.mockResolvedValue({
-			hostname: 'host-a',
-			os: 'darwin 24.0.0 (arm64)',
-			cpu: 'CPU',
-			ram_gb: 64,
-			gpu: 'GPU',
-		});
+		beginTempWorkspace();
 	});
 
 	afterEach(() => {
-		process.chdir(originalCwd);
-		process.env['HOME'] = originalHome;
-		if (tempDir.length > 0) {
-			rmSync(tempDir, {recursive: true, force: true});
-		}
+		endTempWorkspace();
 	});
 
-	test('loads, filters, executes, and writes output payload', async () => {
+	it('loads, filters, executes, and writes output payload', async () => {
 		loadProblemsMock.mockReturnValue([makeProblem('fizzbuzz', 'logic'), makeProblem('add', 'arithmetic')]);
 		executeProblemsMock.mockResolvedValue([{problem: 'fizzbuzz', category: 'logic', program: 'code', passed: true, llm_metrics: llmMetrics(5)}]);
 
-		const output = join(tempDir, 'results', 'test-model.json');
+		const output = path.join(tempDir, 'results', 'test-model.json');
 		const runResult = await runCommand({
 			model: 'test-model',
 			debug: false,
@@ -120,14 +128,14 @@ describe('runCommand', () => {
 		);
 		expect(runResult.config.llmTimeoutSecs).toBe(90);
 		expect(runResult.config).toMatchObject({cooldownTempThreshold: DEFAULT_COOLDOWN_TEMP_THRESHOLD});
-		expect(runResult.config.selectedCategories).toEqual(['logic']);
+		expect(runResult.config.selectedCategories).toStrictEqual(['logic']);
 		expect(runResult.outputPath.endsWith('/results/test-model.json')).toBe(true);
 
 		const content = parseResultsFile(readFileSync(output, 'utf8'));
-		expect(content.results).toEqual([expect.objectContaining({problem: 'fizzbuzz', passed: true})]);
+		expect(content.results).toStrictEqual([expect.objectContaining({problem: 'fizzbuzz', passed: true})]);
 	});
 
-	test('throws on invalid numeric input before execution', async () => {
+	it('throws on invalid numeric input before execution', async () => {
 		await expect(
 			runCommand({
 				model: 'test-model',
@@ -146,7 +154,7 @@ describe('runCommand', () => {
 		expect(executeProblemsMock).not.toHaveBeenCalled();
 	});
 
-	test('writes compressed JSON when compression is enabled', async () => {
+	it('writes compressed JSON when compression is enabled', async () => {
 		loadProblemsMock.mockReturnValue([makeProblem('fizzbuzz', 'logic')]);
 		executeProblemsMock.mockResolvedValue([{problem: 'fizzbuzz', category: 'logic', program: 'code', passed: true, llm_metrics: llmMetrics(5)}]);
 
@@ -165,14 +173,24 @@ describe('runCommand', () => {
 		expect(runResult.outputPath.endsWith('/results/test-model.json.gz')).toBe(true);
 		const uncompressed = gunzipSync(readFileSync(runResult.outputPath)).toString('utf8');
 		const content = parseResultsFile(uncompressed);
-		expect(content.results).toEqual([expect.objectContaining({problem: 'fizzbuzz', passed: true})]);
+		expect(content.results).toStrictEqual([expect.objectContaining({problem: 'fizzbuzz', passed: true})]);
+	});
+});
+
+describe('runCommand resume', () => {
+	beforeEach(() => {
+		beginTempWorkspace();
 	});
 
-	test('resumes from matching open json for same model', async () => {
+	afterEach(() => {
+		endTempWorkspace();
+	});
+
+	it('resumes from matching open json for same model', async () => {
 		loadProblemsMock.mockReturnValue([makeProblem('fizzbuzz', 'logic'), makeProblem('add', 'logic')]);
 
-		const openPath = join(tempDir, 'results', 'test-model.json');
-		mkdirSync(join(tempDir, 'results'), {recursive: true});
+		const openPath = path.join(tempDir, 'results', 'test-model.json');
+		mkdirSync(path.join(tempDir, 'results'), {recursive: true});
 		const resumedPayload = formatResultsFile([{problem: 'fizzbuzz', category: 'logic', program: 'code', passed: true, llm_metrics: llmMetrics(5)}], {
 			model: 'test-model',
 			debug: false,
@@ -218,12 +236,22 @@ describe('runCommand', () => {
 		);
 		expect(runResult.outputPath.endsWith('/results/test-model.json.gz')).toBe(true);
 	});
+});
 
-	test('throws before starting a fresh run when output file already exists', async () => {
+describe('runCommand overwrite', () => {
+	beforeEach(() => {
+		beginTempWorkspace();
+	});
+
+	afterEach(() => {
+		endTempWorkspace();
+	});
+
+	it('throws before starting a fresh run when output file already exists', async () => {
 		loadProblemsMock.mockReturnValue([makeProblem('fizzbuzz', 'logic')]);
 
-		const openPath = join(tempDir, 'results', 'test-model.json');
-		mkdirSync(join(tempDir, 'results'), {recursive: true});
+		const openPath = path.join(tempDir, 'results', 'test-model.json');
+		mkdirSync(path.join(tempDir, 'results'), {recursive: true});
 		const mismatchedPayload = formatResultsFile([{problem: 'other', category: 'logic', program: 'code', passed: true, llm_metrics: llmMetrics(5)}], {
 			model: 'test-model',
 			debug: false,
@@ -256,11 +284,11 @@ describe('runCommand', () => {
 		expect(executeProblemsMock).not.toHaveBeenCalled();
 	});
 
-	test('allows a fresh run when overwrite flag is enabled', async () => {
+	it('allows a fresh run when overwrite flag is enabled', async () => {
 		loadProblemsMock.mockReturnValue([makeProblem('fizzbuzz', 'logic')]);
 
-		const openPath = join(tempDir, 'results', 'test-model.json');
-		mkdirSync(join(tempDir, 'results'), {recursive: true});
+		const openPath = path.join(tempDir, 'results', 'test-model.json');
+		mkdirSync(path.join(tempDir, 'results'), {recursive: true});
 		const mismatchedPayload = formatResultsFile([{problem: 'other', category: 'logic', program: 'code', passed: true, llm_metrics: llmMetrics(5)}], {
 			model: 'test-model',
 			debug: false,
@@ -284,10 +312,24 @@ describe('runCommand', () => {
 			category: 'logic',
 		});
 
-		expect(executeProblemsMock).toHaveBeenCalled();
+		expect(executeProblemsMock).toHaveBeenCalledWith(
+			expect.any(Array),
+			expect.objectContaining({model: 'test-model'}),
+			expect.objectContaining({onProblemComplete: expect.any(Function)}),
+		);
+	});
+});
+
+describe('runCommand rerun-failed context', () => {
+	beforeEach(() => {
+		beginTempWorkspace();
 	});
 
-	test('creates rerun-failed context with only previously failed problems', () => {
+	afterEach(() => {
+		endTempWorkspace();
+	});
+
+	it('creates rerun-failed context with only previously failed problems', () => {
 		loadProblemsMock.mockReturnValue([makeProblem('fizzbuzz', 'logic'), makeProblem('add', 'logic')]);
 		const previousPayload = formatResultsFile(
 			[
@@ -304,8 +346,8 @@ describe('runCommand', () => {
 				ollamaUrl: 'http://localhost:11434/v1',
 			},
 		);
-		mkdirSync(join(tempDir, 'results'), {recursive: true});
-		writeFileSync(join(tempDir, 'results', 'test-model.json'), `${JSON.stringify(previousPayload, undefined, 2)}\n`, 'utf8');
+		mkdirSync(path.join(tempDir, 'results'), {recursive: true});
+		writeFileSync(path.join(tempDir, 'results', 'test-model.json'), `${JSON.stringify(previousPayload, undefined, 2)}\n`, 'utf8');
 
 		const context = createRerunFailedContext({
 			model: 'test-model',
@@ -319,10 +361,20 @@ describe('runCommand', () => {
 			category: 'logic',
 		});
 
-		expect(context.problems.map((problem) => problem.name)).toEqual(['fizzbuzz']);
+		expect(context.problems.map((problem) => problem.name)).toStrictEqual(['fizzbuzz']);
+	});
+});
+
+describe('runCommand rerun-failed execution', () => {
+	beforeEach(() => {
+		beginTempWorkspace();
 	});
 
-	test('rerun-failed keeps previous passing results and replaces rerun failures', async () => {
+	afterEach(() => {
+		endTempWorkspace();
+	});
+
+	it('rerun-failed keeps previous passing results and replaces rerun failures', async () => {
 		loadProblemsMock.mockReturnValue([makeProblem('fizzbuzz', 'logic'), makeProblem('add', 'logic')]);
 		const previousPayload = formatResultsFile(
 			[
@@ -339,8 +391,8 @@ describe('runCommand', () => {
 				ollamaUrl: 'http://localhost:11434/v1',
 			},
 		);
-		mkdirSync(join(tempDir, 'results'), {recursive: true});
-		const outputPath = join(tempDir, 'results', 'test-model.json');
+		mkdirSync(path.join(tempDir, 'results'), {recursive: true});
+		const outputPath = path.join(tempDir, 'results', 'test-model.json');
 		writeFileSync(outputPath, `${JSON.stringify(previousPayload, undefined, 2)}\n`, 'utf8');
 
 		executeProblemsMock.mockResolvedValue([
@@ -371,7 +423,7 @@ describe('runCommand', () => {
 		);
 
 		const content = parseResultsFile(readFileSync(outputPath, 'utf8'));
-		expect(content.results).toEqual([
+		expect(content.results).toStrictEqual([
 			expect.objectContaining({problem: 'add', program: 'stable-code', passed: true}),
 			expect.objectContaining({problem: 'fizzbuzz', program: 'new-code', passed: true}),
 		]);

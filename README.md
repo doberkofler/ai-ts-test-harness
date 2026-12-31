@@ -7,6 +7,11 @@ A CLI test harness for evaluating local LLM code generation on TypeScript proble
 [![Node.js CI](https://github.com/doberkofler/ai-ts-test-harness/actions/workflows/node.js.yml/badge.svg)](https://github.com/doberkofler/ai-ts-test-harness/actions/workflows/node.js.yml)
 [![Coverage Status](https://coveralls.io/repos/github/doberkofler/ai-ts-test-harness/badge.svg?branch=main)](https://coveralls.io/github/doberkofler/ai-ts-test-harness?branch=main)
 
+## Requirements
+
+- Node.js 26 or newer
+- pnpm (latest stable)
+
 ## Usage
 
 Run the harness against all built-in problems:
@@ -29,6 +34,7 @@ node dist/index.js --model gemma4:31b-it-q4_K_M
 - `--thinking <on|off>`: Configure provider reasoning effort hints. Default: `off`.
 - `--debug`: Print the full LLM request and raw response for each problem.
 - `--compress`: Store JSON results as `.json.gz` (default: `false`, stores plain `.json`).
+- `--overwrite-results`: Allow replacing an existing results file when a fresh run starts.
 - `--llm-timeout <seconds>`: Timeout for each LLM response in seconds. Default: `120` (2 minutes).
 - `--vitest-timeout <seconds>`: Per-test Vitest timeout in seconds. Default: `60`.
 - `--html-output <file>`: Optional HTML report path for single-model reports. If omitted, the CLI writes one next to each selected model result file using the same filename and `.html` extension.
@@ -114,11 +120,18 @@ After each run, the CLI saves JSON results, rebuilds HTML reports for each lates
 
 ### Available Scripts
 
+- `pnpm run typecheck`: Type-checks source, tests and configuration with **TypeScript**.
+- `pnpm run lint`: Lints the codebase with **Oxlint** using type-aware rules.
+- `pnpm run format`: Formats supported files with **Oxfmt**.
+- `pnpm run format:check`: Verifies formatting without modifying files.
+- `pnpm run knip`: Detects unused files, exports and dependencies.
 - `pnpm run build`: Builds the CLI for production.
 - `pnpm run test`: Runs unit tests using **Vitest**.
-- `pnpm run lint`: Lints and formats the codebase using **oxlint** and **oxfmt**.
-- `pnpm run ci`: Full CI pipeline (lint, build, test).
+- `pnpm run test:coverage`: Runs unit tests with coverage reporting.
+- `pnpm run verify`: Complete verification pipeline (typecheck, lint, knip, format check, build, test coverage).
 - `pnpm run run`: Builds and executes the CLI harness.
+- `pnpm run validate`: Validates problem definitions against their reference solutions.
+- `pnpm run release`: Runs the release workflow.
 
 ## Getting Started
 
@@ -126,14 +139,9 @@ After each run, the CLI saves JSON results, rebuilds HTML reports for each lates
    ```bash
    pnpm install
    ```
-2. **Build the project**:
+2. **Run the complete verification pipeline**:
    ```bash
-   pnpm run build
-   ```
-3. **Run tests**:
-   ```bash
-   pnpm run test
-   pnpm run ci
+   pnpm run verify
    ```
 
 ## Problem Definitions
@@ -177,9 +185,12 @@ Problems are executed in ascending alphabetical order by relative `problem.json`
 
 ## Tooling
 
+- **Node.js 26 & pnpm**: Runtime and package manager.
+- **TypeScript 7**: Strict type checking.
 - **Vite 8**: Fast TypeScript build pipeline for the CLI.
-- **Vitest**: Unit testing framework.
-- **oxlint**: Extremely fast JavaScript/TypeScript linter.
-- **oxfmt**: High performance JavaScript / TypeScript formatter.
+- **Vitest**: Unit testing framework with V8 coverage.
+- **Oxlint & oxlint-tsgolint**: Fast type-aware JavaScript/TypeScript linting.
+- **Oxfmt**: High performance JavaScript / TypeScript formatter.
+- **Knip**: Unused files, exports and dependency detection.
 - **Husky & Commitlint**: Ensuring high-quality commit messages.
 - **Conventional Changelog**: Automated changelog generation.

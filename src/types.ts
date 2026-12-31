@@ -1,23 +1,11 @@
-export type AssertApi = {
-	strictEqual: (actual: unknown, expected: unknown, message?: string | Error) => void;
-	deepStrictEqual: (actual: unknown, expected: unknown, message?: string | Error) => void;
-	notStrictEqual: (actual: unknown, expected: unknown, message?: string | Error) => void;
-	match: (actual: string, expected: RegExp, message?: string | Error) => void;
-	doesNotMatch: (actual: string, expected: RegExp, message?: string | Error) => void;
-	ok: (value: unknown, message?: string | Error) => void;
-	throws: (block: () => unknown, error?: RegExp | ((error: unknown) => boolean), message?: string | Error) => void;
-	rejects: (block: (() => Promise<unknown>) | Promise<unknown>, error?: RegExp | ((error: unknown) => boolean), message?: string | Error) => Promise<void>;
-	fail: (message?: string | Error) => never;
-};
-
 export type WorkspaceFile = {
 	path: string;
 	content: string;
 };
 
-export type ImplementProblemSolutionCallback = (...args: readonly never[]) => unknown;
+type ImplementProblemSolutionCallback = (...args: readonly never[]) => unknown;
 
-export type DirectRefactorProblemSolutionCallback = (input: string) => string;
+type DirectRefactorProblemSolutionCallback = (input: string) => string;
 
 export type ChangedFilesArtifact = {
 	kind: 'changed-files-v1';
@@ -26,7 +14,7 @@ export type ChangedFilesArtifact = {
 
 export type FailureKind = 'timeout' | 'assertion' | 'runtime' | 'vitest' | 'other';
 
-export type ThinkingMode = 'on' | 'off';
+type ThinkingMode = 'on' | 'off';
 
 export type Problem = {
 	name: string;

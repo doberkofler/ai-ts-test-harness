@@ -1,15 +1,35 @@
-import {defineConfig} from 'oxlint';
+/**
+ * Shared baseline for Oxlint and Oxfmt.
+ *
+ * Keep project-specific changes in `oxlint.config.ts` and `oxfmt.config.ts`.
+ */
+
 import {configs as regexpConfigs} from 'eslint-plugin-regexp';
+import {defineConfig} from 'oxlint';
 
 /** Filter out core ESLint rules bundled into eslint-plugin-regexp recommended config */
 const regexpPluginRules = Object.fromEntries(Object.entries(regexpConfigs.recommended.rules).filter(([key]) => key.startsWith('regexp/')));
 
-const commonIgnore = ['**/.*', 'node_modules/**', 'dist/**', 'build/**', 'coverage/**', 'temp/**', 'public/**', '**/*.md', '**/*.json'];
+// Problem fixtures under `src/problems` and `src/problems.prepare` are generated
+// benchmark inputs, not authored application code.
+const commonIgnore = [
+	'**/.*',
+	'node_modules/**',
+	'dist/**',
+	'build/**',
+	'coverage/**',
+	'temp/**',
+	'public/**',
+	'src/problems/**',
+	'src/problems.prepare/**',
+	'**/*.md',
+];
 
 export const linter = defineConfig({
 	options: {
 		typeAware: true,
 		typeCheck: true,
+		reportUnusedDisableDirectives: 'error',
 	},
 	plugins: ['unicorn', 'typescript', 'oxc', 'import', 'react', 'jsdoc', 'promise', 'vitest'],
 	jsPlugins: ['eslint-plugin-regexp'],
@@ -24,33 +44,37 @@ export const linter = defineConfig({
 	},
 	rules: {
 		...regexpPluginRules,
-		'regexp/use-ignore-case': 'off',
-		'eslint/complexity': 'off', // TODO: consider enabling
+		'eslint/capitalized-comments': 'off',
+		'eslint/complexity': ['error', 15],
 		'eslint/curly': ['error', 'all'],
 		'eslint/id-length': 'off',
-		'eslint/init-declarations': 'off', // TODO: consider enabling
-		'eslint/max-depth': 'off', // TODO: consider enabling
-		'eslint/max-lines': 'off', // TODO: consider enabling
-		'eslint/max-lines-per-function': 'off', // TODO: consider enabling
-		'eslint/max-params': 'off', // TODO: consider enabling
-		'eslint/max-statements': 'off', // TODO: consider enabling
-		'eslint/capitalized-comments': 'off', // TODO: consider enabling
-		'eslint/no-await-in-loop': 'warn',
-		'eslint/no-console': 'off',
+		'eslint/init-declarations': 'off',
+		'eslint/max-classes-per-file': ['error', 1],
+		'eslint/max-depth': ['error', 4],
+		'eslint/max-lines': ['error', 500],
+		'eslint/max-lines-per-function': ['error', {max: 100, skipBlankLines: true, skipComments: true, IIFEs: true}],
+		'eslint/max-nested-callbacks': ['error', 3],
+		'eslint/max-params': ['error', 4],
+		'eslint/max-statements': ['error', 40],
+		'eslint/no-await-in-loop': 'error',
+		'eslint/no-bitwise': ['error', {allow: ['&']}],
+		'eslint/no-console': 'error',
 		'eslint/no-continue': 'off',
 		'eslint/no-inline-comments': 'off',
 		'eslint/no-magic-numbers': 'off',
-		'eslint/no-negated-condition': 'off', // TODO: consider enabling
+		'eslint/no-negated-condition': 'off',
 		'eslint/no-nested-ternary': 'off',
 		'eslint/no-warning-comments': 'off',
-		'eslint/no-undefined': 'off', // TODO: consider enabling
+		'eslint/no-undefined': 'off',
 		'eslint/no-plusplus': 'off',
+		'eslint/one-var': 'off',
 		'eslint/sort-imports': 'off',
 		'eslint/sort-keys': 'off',
 		'eslint/no-ternary': 'off',
-		'eslint/no-unreachable-loop': 'off',
-		'eslint/prefer-named-capture-group': 'off',
-		'eslint/require-unicode-regexp': 'off',
+		'eslint/no-void': ['error', {allowAsStatement: true}],
+		'typescript/consistent-type-definitions': ['error', 'type'],
+		'typescript/dot-notation': ['error', {allowIndexSignaturePropertyAccess: true, allowPattern: '^[a-zA-Z]+(_[a-zA-Z]+)+$'}],
+		'typescript/no-import-type-side-effects': 'off',
 		'typescript/no-unused-vars': [
 			'error',
 			{
@@ -58,119 +82,60 @@ export const linter = defineConfig({
 				argsIgnorePattern: '^_',
 			},
 		],
-		'typescript/consistent-type-definitions': ['error', 'type'],
-		'typescript/no-import-type-side-effects': 'off',
 		'typescript/prefer-readonly-parameter-types': 'off',
 		'import/consistent-type-specifier-style': ['error', 'prefer-inline'],
 		'import/exports-last': 'off',
 		'import/group-exports': 'off',
 		'import/max-dependencies': 'off',
 		'import/no-named-export': 'off',
-		'import/no-namespace': 'off', // TODO: consider enabling
+		'import/no-namespace': 'off',
 		'import/no-nodejs-modules': 'off',
+		'import/no-relative-parent-imports': 'off',
+		'import/no-unassigned-import': ['error', {allow: ['**/*.css']}],
 		'import/prefer-default-export': 'off',
 		'import/no-default-export': 'off',
-		'import/newline-after-import': 'off',
-		// FIXME: remove all jest rules
-		'jest/consistent-test-it': 'off',
-		'jest/expect-expect': 'off',
-		'jest/max-expects': 'off',
-		'jest/max-nested-describe': 'off',
-		'jest/no-alias-methods': 'off',
-		'jest/no-commented-out-tests': 'off',
-		'jest/no-conditional-expect': 'off',
-		'jest/no-conditional-in-test': 'off',
-		'jest/no-confusing-set-timeout': 'off',
-		'jest/no-deprecated-functions': 'off',
-		'jest/no-disabled-tests': 'off',
-		'jest/no-done-callback': 'off',
-		'jest/no-duplicate-hooks': 'off',
-		'jest/no-export': 'off',
-		'jest/no-focused-tests': 'off',
-		'jest/no-hooks': 'off',
-		'jest/no-identical-title': 'off',
-		'jest/no-interpolation-in-snapshots': 'off',
-		'jest/no-jasmine-globals': 'off',
-		'jest/no-large-snapshots': 'off',
-		'jest/no-mocks-import': 'off',
-		'jest/no-restricted-jest-methods': 'off',
-		'jest/no-restricted-matchers': 'off',
-		'jest/no-standalone-expect': 'off',
-		'jest/no-test-prefixes': 'off',
-		'jest/no-test-return-statement': 'off',
-		'jest/no-unneeded-async-expect-function': 'off',
-		'jest/no-untyped-mock-factory': 'off',
-		//'jest/padding-around-after-all-blocks': 'off',
-		'jest/padding-around-test-blocks': 'off',
-		'jest/prefer-called-with': 'off',
-		'jest/prefer-comparison-matcher': 'off',
-		'jest/prefer-each': 'off',
-		'jest/prefer-equality-matcher': 'off',
-		'jest/prefer-expect-resolves': 'off',
-		'jest/prefer-hooks-in-order': 'off',
-		'jest/prefer-hooks-on-top': 'off',
-		'jest/prefer-jest-mocked': 'off',
-		'jest/prefer-lowercase-title': 'off',
-		'jest/prefer-mock-promise-shorthand': 'off',
-		'jest/prefer-mock-return-shorthand': 'off',
-		//'jest/prefer-snapshot-hint': 'off',
-		'jest/prefer-spy-on': 'off',
-		'jest/prefer-strict-equal': 'off',
-		'jest/prefer-to-be': 'off',
-		'jest/prefer-to-contain': 'off',
-		'jest/prefer-to-have-been-called': 'off',
-		'jest/prefer-to-have-been-called-times': 'off',
-		'jest/prefer-to-have-length': 'off',
-		'jest/prefer-todo': 'off',
-		'jest/require-hook': 'off',
-		'jest/require-to-throw-message': 'off',
-		'jest/require-top-level-describe': 'off',
-		'jest/valid-describe-callback': 'off',
-		'jest/valid-expect': 'off',
-		'jest/valid-title': 'off',
+		'jsdoc/require-param': 'error',
+		'jsdoc/require-param-type': 'off',
+		'jsdoc/require-returns': 'error',
+		'jsdoc/require-returns-type': 'off',
 		'oxc/no-async-await': 'off',
-		'oxc/no-map-spread': 'off', // TODO: consider enabling
+		'oxc/no-map-spread': 'off',
 		'oxc/no-optional-chaining': 'off',
 		'oxc/no-rest-spread-properties': 'off',
 		'unicorn/escape-case': 'off',
-		'unicorn/consistent-function-scoping': 'off',
-		'unicorn/filename-case': 'off', // TODO: consider enabling
-		'unicorn/no-array-reduce': 'off', // TODO: consider enabling
-		'unicorn/no-array-sort': 'off', // TODO: consider enabling
+		'unicorn/filename-case': 'off',
+		'unicorn/max-nested-calls': ['error', {max: 5}],
+		'unicorn/no-array-reduce': 'off',
+		'unicorn/no-array-sort': 'off',
 		'unicorn/no-hex-escape': 'off',
 		'unicorn/no-immediate-mutation': 'off',
-		'unicorn/no-nested-ternary': 'off',
-		'unicorn/max-nested-calls': 'off',
-		'unicorn/import-style': 'off',
 		'unicorn/no-negated-condition': 'off',
-		'unicorn/no-null': 'off', // TODO: consider enabling
-		'unicorn/no-process-exit': 'off', // TODO: consider enabling
-		'unicorn/no-typeof-undefined': 'off', // TODO: consider enabling
-		'unicorn/prefer-module': 'off', // TODO: consider enabling
+		'unicorn/no-nested-ternary': 'off',
+		'unicorn/no-null': 'off',
+		'unicorn/no-process-exit': 'off',
+		'unicorn/no-typeof-undefined': 'off',
+		'unicorn/prefer-module': 'off',
 		'unicorn/prefer-number-coercion': 'off',
-		'unicorn/prefer-export-from': 'off',
-		'react/jsx-filename-extension': 'off',
+		'react/function-component-definition': 'off',
+		'react/jsx-filename-extension': ['error', {extensions: ['.tsx']}],
+		'react/jsx-max-depth': ['error', {max: 5}],
+		'react/jsx-no-literals': 'off',
 		'react/react-in-jsx-scope': 'off',
-		'vitest/no-importing-vitest-globals': 'off',
-		'vitest/consistent-test-it': 'off',
 		'vitest/max-expects': 'off',
-		'vitest/no-conditional-expect': 'off',
 		'vitest/no-conditional-in-test': 'off',
 		'vitest/no-hooks': 'off',
-		'vitest/prefer-called-with': 'off',
-		'vitest/prefer-expect-assertions': 'off',
+		'vitest/no-importing-vitest-globals': 'off',
 		'vitest/prefer-describe-function-title': 'off',
-		'vitest/prefer-strict-equal': 'off',
-		'vitest/prefer-to-have-length': 'off',
-		'vitest/prefer-to-be-falsy': 'off', // NOTE: Pick strictness: keep prefer-strict-boolean-matchers, disable truthy/falsy rules.
-		'vitest/prefer-to-be-truthy': 'off', // NOTE: Pick strictness: keep prefer-strict-boolean-matchers, disable truthy/falsy rules.
-		'vitest/require-test-timeout': 'off',
+		'vitest/prefer-expect-assertions': 'off',
+		'vitest/prefer-lowercase-title': 'off',
+		'vitest/prefer-to-be-falsy': 'off',
+		'vitest/prefer-to-be-truthy': 'off',
 		'vitest/require-hook': 'off',
-		'vitest/require-to-throw-message': 'off',
+		'vitest/require-test-timeout': 'off',
 	},
 	overrides: [
 		{
-			// Relax strict type rules for unit tests to allow easier mocking and test scaffolding
+			// Relax strict type rules for unit tests to allow easier mocking and test scaffolding.
 			files: ['**/*.test.ts', '**/*.test.tsx', '**/*.spec.ts', '**/*.spec.tsx'],
 			rules: {
 				'typescript/no-unsafe-type-assertion': 'off',
@@ -183,7 +148,6 @@ export const linter = defineConfig({
 	],
 	settings: {
 		'jsx-a11y': {
-			polymorphicPropName: undefined,
 			components: {},
 			attributes: {},
 		},
@@ -193,7 +157,6 @@ export const linter = defineConfig({
 		react: {
 			formComponents: [],
 			linkComponents: [],
-			version: undefined,
 		},
 		jsdoc: {
 			ignorePrivate: false,
@@ -214,7 +177,7 @@ export const linter = defineConfig({
 		node: true,
 	},
 	globals: {},
-	ignorePatterns: [...commonIgnore, 'src/problems/**', 'src/problems.prepare/**'],
+	ignorePatterns: commonIgnore,
 });
 
 export const formatter = {
@@ -223,7 +186,7 @@ export const formatter = {
 	useTabs: true,
 	singleQuote: true,
 	bracketSpacing: false,
-	ignorePatterns: [...commonIgnore, 'src/problems/**', 'src/problems.prepare/**'],
+	ignorePatterns: commonIgnore,
 	overrides: [
 		{
 			files: ['src/**/*.{scss,css}'],

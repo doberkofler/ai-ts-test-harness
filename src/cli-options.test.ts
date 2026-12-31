@@ -1,10 +1,10 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {toReportCommandOptions, toRunCommandOptions, toValidateCommandOptions} from './command-options.ts';
 import {normalizeCliOpts, type CliOpts} from './cli-options.ts';
 import {DEFAULT_COOLDOWN_TEMP_THRESHOLD} from './config.ts';
 
 describe('normalizeCliOpts', () => {
-	test('maps commander option keys to internal option names', () => {
+	it('maps commander option keys to internal option names', () => {
 		const normalized = normalizeCliOpts({
 			model: 'test-model',
 			thinking: 'on',
@@ -15,7 +15,7 @@ describe('normalizeCliOpts', () => {
 			cooldownTemp: String(DEFAULT_COOLDOWN_TEMP_THRESHOLD),
 		});
 
-		expect(normalized).toEqual({
+		expect(normalized).toStrictEqual({
 			model: 'test-model',
 			thinking: 'on',
 			debug: true,
@@ -29,7 +29,7 @@ describe('normalizeCliOpts', () => {
 		});
 	});
 
-	test('forces cooldown off when --no-cooldown is set', () => {
+	it('forces cooldown off when --no-cooldown is set', () => {
 		const normalized = normalizeCliOpts({
 			model: 'test-model',
 			debug: false,
@@ -40,7 +40,7 @@ describe('normalizeCliOpts', () => {
 			cooldown: false,
 		});
 
-		expect(normalized).toEqual({
+		expect(normalized).toStrictEqual({
 			model: 'test-model',
 			thinking: 'off',
 			debug: false,
@@ -55,13 +55,13 @@ describe('normalizeCliOpts', () => {
 		});
 	});
 
-	test('returns undefined for invalid option shape', () => {
+	it('returns undefined for invalid option shape', () => {
 		expect(normalizeCliOpts({debug: true})).toBeUndefined();
 	});
 });
 
 describe('command option mappers', () => {
-	test('maps cli options for run/validate/report command handlers', () => {
+	it('maps cli options for run/validate/report command handlers', () => {
 		const opts: CliOpts = {
 			model: 'model-a',
 			thinking: 'off',
@@ -76,7 +76,7 @@ describe('command option mappers', () => {
 			category: 'logic',
 		};
 
-		expect(toRunCommandOptions(opts)).toEqual({
+		expect(toRunCommandOptions(opts)).toStrictEqual({
 			model: 'model-a',
 			thinking: 'off',
 			debug: false,
@@ -89,13 +89,13 @@ describe('command option mappers', () => {
 			category: 'logic',
 		});
 
-		expect(toValidateCommandOptions(opts)).toEqual({
+		expect(toValidateCommandOptions(opts)).toStrictEqual({
 			test: 'fizzbuzz',
 			category: 'logic',
 			debug: false,
 		});
 
-		expect(toReportCommandOptions(opts)).toEqual({
+		expect(toReportCommandOptions(opts)).toStrictEqual({
 			model: 'model-a',
 			htmlOutput: 'results.html',
 		});

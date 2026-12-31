@@ -1,8 +1,9 @@
 export const parseFunctionNameFromSignature = (signature: string): string => {
-	const match = /function\s+([A-Za-z_$][\w$]*)\s*\(/.exec(signature);
-	if (!match || typeof match[1] !== 'string') {
+	const match = /function\s+(?<name>[A-Za-z_$][\w$]*)\s*\(/u.exec(signature);
+	const name = match?.groups?.['name'];
+	if (typeof name !== 'string') {
 		throw new TypeError(`Unable to extract function name from signature: ${signature}`);
 	}
 
-	return match[1];
+	return name;
 };

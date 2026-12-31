@@ -1,7 +1,7 @@
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {afterEach, describe, expect, test} from 'vitest';
+import path from 'node:path';
+import {afterEach, describe, expect, it} from 'vitest';
 import {emptyAuthStore, loadAuthStore, saveAuthStore, setDefaultConnection, upsertConnection} from './auth-store.ts';
 
 describe('auth-store', () => {
@@ -18,10 +18,10 @@ describe('auth-store', () => {
 		tempDirs.length = 0;
 	});
 
-	test('creates and reloads auth store', () => {
-		const tempDir = mkdtempSync(join(tmpdir(), 'auth-store-'));
+	it('creates and reloads auth store', () => {
+		const tempDir = mkdtempSync(path.join(tmpdir(), 'auth-store-'));
 		tempDirs.push(tempDir);
-		const authPath = join(tempDir, 'auth.json');
+		const authPath = path.join(tempDir, 'auth.json');
 
 		const store = upsertConnection(emptyAuthStore(), {
 			provider: 'ollama',
@@ -42,7 +42,7 @@ describe('auth-store', () => {
 		expect(readFileSync(authPath, 'utf8')).toContain('local');
 	});
 
-	test('sets default connection by identifier', () => {
+	it('sets default connection by identifier', () => {
 		const first = upsertConnection(emptyAuthStore(), {
 			provider: 'ollama',
 			name: 'local',

@@ -43,24 +43,29 @@ You can run these commands from the project root using `pnpm run <command>`:
 
 | Command | Description |
 | :--- | :--- |
-| `dev` | Starts the development server |
 | `build` | Builds the project for production |
 | `test` | Runs the unit test suite (Vitest) |
-| `lint` | Lints and formats the codebase |
-| `ci` | Runs lint, build, and test (used by CI/CD) |
+| `test:coverage` | Runs the unit test suite with coverage |
+| `typecheck` | Type-checks source, tests, and configuration |
+| `lint` | Lints the codebase with type-aware Oxlint |
+| `format` | Formats the codebase with Oxfmt |
+| `format:check` | Verifies formatting without modifying files |
+| `knip` | Checks for unused files, exports, and dependencies |
+| `verify` | Runs the full verification pipeline |
 
 ---
 
 ## 🏗️ CLI Architecture
-This project uses `commander` for argument parsing and `@clack/prompts` for interactive CLI interfaces.
+This project uses `commander` for argument parsing and Node.js readline prompts for interactive CLI flows.
 
-### Source Files Generated
-- **`src/index.ts`**: The main execution entry point. Handles top-level errors and bootstraps the CLI application.
-- **`src/cli.ts`**: Parses command-line arguments and orchestrates your user prompts.
+### Source Files
+- **`src/index.ts`**: The main execution entry point. Handles top-level errors and registers CLI commands.
+- **`src/cli-options.ts`**: Defines global CLI options and normalizes parsed options.
+- **`src/auth-commands.ts`**: Implements login, logout, auth, and model listing commands.
 
 ### How to Enhance
-- Add new sub-commands directly in `src/cli.ts`.
-- Extract logic into a new `src/commands/` directory as your application scales.
+- Add new sub-commands in `src/index.ts` and extract their implementation into focused modules under `src/`.
+- Keep module boundaries and story-focused tests aligned with the existing layout.
 
 ---
 
@@ -71,7 +76,7 @@ This project is pre-configured with **Vitest** for blazing-fast unit testing and
 - **Where to put tests**: Create files with the `.test.ts` or `.spec.ts` extension next to your source files (e.g., `src/main.test.ts`).
 - **How to run**: `pnpm run test`
 - **Watch mode**: `pnpm exec vitest` to automatically re-run tests on file changes.
-- **Coverage**: Coverage is generated automatically during the test run. Aim for high coverage on core logic!
+- **Coverage**: Run `pnpm run test:coverage` to generate coverage reports. Aim for high coverage on core logic!
 
 ### End-to-End (E2E) Testing
 Currently, only unit tests are scaffolded by default. To enhance your project's reliability, we highly recommend adding E2E testing:
@@ -112,7 +117,7 @@ The `gh` CLI provides powerful tools to interact with GitHub right from your ter
 This project uses Conventional Commits and automated changelogs. To create a new release:
 1. **Run the release command:** `pnpm release`
 
-This single command will automatically run your CI suite, bump the version, generate a changelog, create a Git tag, push to GitHub, and create a GitHub release.
+This single command will automatically run the verification suite, bump the version, generate a changelog, create a Git tag, push to GitHub, and create a GitHub release.
 
 **Note:** NPM publishing is disabled by default. See `CONTRIBUTING.md` for details on how to enable it.
 

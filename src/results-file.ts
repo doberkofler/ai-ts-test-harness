@@ -16,7 +16,7 @@ const workspaceFileSchema = z.object({
 	content: z.string(),
 });
 
-export const resultSchema = z.object({
+const resultSchema = z.object({
 	problem: z.string(),
 	category: z.string(),
 	program: z.string().optional(),
@@ -35,7 +35,7 @@ export const resultSchema = z.object({
 	}),
 });
 
-export const resultsFileSchema = z
+const resultsFileSchema = z
 	.object({
 		generated_at: z.string(),
 		model: z.string(),
@@ -61,8 +61,6 @@ export const resultsFileSchema = z
 		results: z.array(resultSchema),
 	})
 	.strict();
-
-export const isResultsFile = (data: unknown): data is ResultsFile => resultsFileSchema.safeParse(data).success;
 
 export const parseResultsFile = (jsonContent: string): ResultsFile => {
 	const data: unknown = JSON.parse(jsonContent);

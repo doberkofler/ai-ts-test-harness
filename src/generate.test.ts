@@ -1,4 +1,4 @@
-import {describe, expect, test, vi} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {DEFAULT_OLLAMA_URL} from './config.ts';
 import {generate, type GenerateOptions} from './generate.ts';
 import {type Problem} from './types.ts';
@@ -19,15 +19,12 @@ const directRefactorProblem: Problem = {
 	tests: [],
 };
 
-const readLoggedOutput = (calls: readonly unknown[][]): string =>
-	calls.map(([firstArg]) => (typeof firstArg === 'string' ? firstArg : String(firstArg))).join('\n');
-
 describe('generate', () => {
-	test('uses expected default ollama endpoint', () => {
+	it('uses expected default ollama endpoint', () => {
 		expect(DEFAULT_OLLAMA_URL).toBe('http://localhost:11434/v1');
 	});
 
-	test('strips markdown fences from model output', async () => {
+	it('strips markdown fences from model output', async () => {
 		const result = await generate(problem, {
 			model: 'test-model',
 			createCompletion: async () => {
@@ -38,11 +35,15 @@ describe('generate', () => {
 			},
 		});
 
-		expect(result).toEqual({kind: 'changed-files-v1', files: [{path: 'solution.ts', content: 'return a + b;'}]});
+		expect(result).toStrictEqual({kind: 'changed-files-v1', files: [{path: 'solution.ts', content: 'return a + b;'}]});
 	});
 
-	test('logs request and response when debug is enabled', async () => {
-		const logSpy = vi.spyOn(console, 'log');
+	it('logs request and response when debug is enabled', async () => {
+		const chunks: string[] = [];
+		const logSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array): boolean => {
+			chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString());
+			return true;
+		});
 
 		await generate(problem, {
 			model: 'test-model',
@@ -55,13 +56,13 @@ describe('generate', () => {
 			},
 		});
 
-		const output = readLoggedOutput(logSpy.mock.calls);
+		const output = chunks.join('');
 		expect(output).toContain('[debug] LLM request');
 		expect(output).toContain('[debug] LLM response');
 		logSpy.mockRestore();
 	});
 
-	test('rejects invalid timeout values', async () => {
+	it('rejects invalid timeout values', async () => {
 		await expect(
 			generate(problem, {
 				model: 'test-model',
@@ -76,7 +77,7 @@ describe('generate', () => {
 		).rejects.toThrow('Invalid llm timeout: 0');
 	});
 
-	test('passes timeout to completion call', async () => {
+	it('passes timeout to completion call', async () => {
 		const createCompletion = vi.fn<() => Promise<{choices: {message: {content: string}}[]}>>(async () => {
 			const response = await Promise.resolve({
 				choices: [{message: {content: 'return a + b;'}}],
@@ -95,8 +96,10 @@ describe('generate', () => {
 			expect.objectContaining({timeout: 1_234_000, signal: expect.any(AbortSignal)}),
 		);
 	});
+});
 
-	test('prefers problem llm_timeout over global llm timeout', async () => {
+describe('generate prompt construction', () => {
+	it('prefers problem llm_timeout over global llm timeout', async () => {
 		const createCompletion = vi.fn<() => Promise<{choices: {message: {content: string}}[]}>>(async () => {
 			const response = await Promise.resolve({
 				choices: [{message: {content: 'return a + b;'}}],
@@ -122,12 +125,12 @@ describe('generate', () => {
 		);
 	});
 
-	test('builds direct refactor prompt with input code', async () => {
+	it('builds direct refactor prompt with input code', async () => {
 		let capturedPrompt = '';
 		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
 			const [firstMessage] = request.messages;
-			if (!firstMessage) {
-				throw new Error('request should include one message');
+			if (typeof firstMessage === 'undefined') {
+				throw new TypeError('request should include one message');
 			}
 
 			capturedPrompt = firstMessage.content;
@@ -145,12 +148,12 @@ describe('generate', () => {
 		expect(capturedPrompt).toContain('Initial file content:');
 	});
 
-	test('accepts single-string descriptions', async () => {
+	it('accepts single-string descriptions', async () => {
 		let capturedPrompt = '';
 		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
 			const [firstMessage] = request.messages;
-			if (!firstMessage) {
-				throw new Error('request should include one message');
+			if (typeof firstMessage === 'undefined') {
+				throw new TypeError('request should include one message');
 			}
 
 			capturedPrompt = firstMessage.content;
@@ -174,8 +177,10 @@ describe('generate', () => {
 		expect(capturedPrompt).toContain('Description:');
 		expect(capturedPrompt).toContain('Description: Add two integers');
 	});
+});
 
-	test('reports running phase after model response', async () => {
+describe('generate progress and retries', () => {
+	it('reports running phase after model response', async () => {
 		const phases: string[] = [];
 
 		await generate(problem, {
@@ -191,10 +196,10 @@ describe('generate', () => {
 			},
 		});
 
-		expect(phases).toEqual(['running']);
+		expect(phases).toStrictEqual(['running']);
 	});
 
-	test('reports transfer progress for non-stream responses', async () => {
+	it('reports transfer progress for non-stream responses', async () => {
 		const transferUpdates: {promptChars: number; responseChars: number}[] = [];
 
 		await generate(problem, {
@@ -221,8 +226,9 @@ describe('generate', () => {
 		expect(finalTransferUpdate).toMatchObject({promptChars: firstTransferUpdate.promptChars, responseChars: 2});
 	});
 
-	test('retries once when first response has empty content', async () => {
+	it('retries once when first response has empty content', async () => {
 		let attempt = 0;
+		let retryPromptContent = '';
 		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
 			const response =
 				attempt++ === 0
@@ -235,10 +241,10 @@ describe('generate', () => {
 
 			if (attempt === 2) {
 				const [firstMessage] = request.messages;
-				if (!firstMessage) {
+				if (typeof firstMessage === 'undefined') {
 					throw new TypeError('retry request should include one message');
 				}
-				expect(firstMessage.content).toContain('CRITICAL OUTPUT REQUIREMENT:');
+				retryPromptContent = firstMessage.content;
 			}
 
 			const resolved = await Promise.resolve(response);
@@ -250,10 +256,13 @@ describe('generate', () => {
 			createCompletion,
 		});
 
-		expect(result).toEqual({kind: 'changed-files-v1', files: [{path: 'solution.ts', content: 'return a + b;'}]});
+		expect(retryPromptContent).toContain('CRITICAL OUTPUT REQUIREMENT:');
+		expect(result).toStrictEqual({kind: 'changed-files-v1', files: [{path: 'solution.ts', content: 'return a + b;'}]});
 	});
+});
 
-	test('throws when retry response still has empty content', async () => {
+describe('generate request options', () => {
+	it('throws when retry response still has empty content', async () => {
 		let attempt = 0;
 		const createCompletion: GenerateOptions['createCompletion'] = async () => {
 			attempt += 1;
@@ -272,7 +281,7 @@ describe('generate', () => {
 		expect(attempt).toBe(2);
 	});
 
-	test('does not send completion token cap by default', async () => {
+	it('does not send completion token cap by default', async () => {
 		let capturedRequest: {max_completion_tokens?: number} | undefined;
 		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
 			capturedRequest = request;
@@ -294,7 +303,7 @@ describe('generate', () => {
 		expect('max_completion_tokens' in capturedRequest).toBe(false);
 	});
 
-	test('uses minimal reasoning effort when thinking is off for OpenAI providers', async () => {
+	it('uses minimal reasoning effort when thinking is off for OpenAI providers', async () => {
 		let capturedRequest: {reasoning_effort?: string} | undefined;
 		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
 			capturedRequest = request;
@@ -317,8 +326,10 @@ describe('generate', () => {
 		}
 		expect(capturedRequest.reasoning_effort).toBe('minimal');
 	});
+});
 
-	test('does not send reasoning effort when thinking is on', async () => {
+describe('generate thinking options', () => {
+	it('does not send reasoning effort when thinking is on', async () => {
 		let capturedRequest: {reasoning_effort?: string} | undefined;
 		const createCompletion: GenerateOptions['createCompletion'] = async (request) => {
 			capturedRequest = request;

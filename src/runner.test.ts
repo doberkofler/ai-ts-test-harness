@@ -1,4 +1,4 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {runProblem} from './runner.ts';
 import {type ChangedFilesArtifact, type Problem} from './types.ts';
 
@@ -11,7 +11,7 @@ const problem: Problem = {
 		{
 			path: 'tests/sum.test.ts',
 			content:
-				"import {describe, expect, test} from 'vitest';\nimport {sum} from '../src/sum.js';\n\ndescribe('sum', () => {\n\ttest('adds values', () => {\n\t\texpect(sum(1, 2)).toBe(3);\n\t});\n});\n",
+				"import {describe, expect, it} from 'vitest';\nimport {sum} from '../src/sum.js';\n\ndescribe('sum', () => {\n\ttest('adds values', () => {\n\t\texpect(sum(1, 2)).toBe(3);\n\t});\n});\n",
 		},
 	],
 };
@@ -47,11 +47,10 @@ const createVitestMock = (options: {
 });
 
 describe('runProblem', () => {
-	test('runs changed-file artifacts through vitest', async () => {
+	it('runs changed-file artifacts through vitest', async () => {
 		const result = await runProblem(problem, artifact, {
 			vitestTimeoutMs: 5000,
-			startVitest: async (mode, filters, vitestOptions) => {
-				expect(mode).toBe('test');
+			startVitest: async (filters, vitestOptions) => {
 				const filterCount = Array.isArray(filters) ? filters.length : 0;
 				expect(filterCount).toBe(1);
 				expect(vitestOptions).toMatchObject({testTimeout: 5000, root: expect.any(String)});
@@ -61,12 +60,12 @@ describe('runProblem', () => {
 		});
 
 		expect(result.passed).toBe(true);
-		expect(result.artifact).toEqual(artifact);
+		expect(result.artifact).toStrictEqual(artifact);
 	});
 
-	test('uses default vitest timeout when no override is provided', async () => {
+	it('uses default vitest timeout when no override is provided', async () => {
 		await runProblem(problem, artifact, {
-			startVitest: async (_mode, _filters, vitestOptions) => {
+			startVitest: async (_filters, vitestOptions) => {
 				expect(vitestOptions).toMatchObject({testTimeout: 60_000, root: expect.any(String)});
 				await Promise.resolve();
 				return createVitestMock({});
@@ -74,7 +73,7 @@ describe('runProblem', () => {
 		});
 	});
 
-	test('uses vitest failure output when task errors exist', async () => {
+	it('uses vitest failure output when task errors exist', async () => {
 		const result = await runProblem(problem, artifact, {
 			startVitest: async () => {
 				await Promise.resolve();
@@ -87,7 +86,7 @@ describe('runProblem', () => {
 		expect(result.failure_kind).toBe('assertion');
 	});
 
-	test('classifies runtime errors from vitest task output', async () => {
+	it('classifies runtime errors from vitest task output', async () => {
 		const result = await runProblem(problem, artifact, {
 			startVitest: async () => {
 				await Promise.resolve();
@@ -100,7 +99,7 @@ describe('runProblem', () => {
 		expect(result.failure_kind).toBe('runtime');
 	});
 
-	test('fails when vitest executes no files', async () => {
+	it('fails when vitest executes no files', async () => {
 		const result = await runProblem(problem, artifact, {
 			startVitest: async () => {
 				await Promise.resolve();
@@ -113,7 +112,7 @@ describe('runProblem', () => {
 		expect(result.failure_kind).toBe('vitest');
 	});
 
-	test('falls back to thrown error message', async () => {
+	it('falls back to thrown error message', async () => {
 		const result = await runProblem(problem, artifact, {
 			startVitest: async () => {
 				await Promise.resolve();

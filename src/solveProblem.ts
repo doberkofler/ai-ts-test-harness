@@ -29,7 +29,6 @@ export const solveProblem = async (problem: Problem, options: SolveProblemOption
 	const referenceSolution = typeof problem.solution === 'function' ? undefined : problem.solution;
 
 	try {
-		// oxlint-disable-next-line no-await-in-loop
 		const code = await generate(problem, {
 			...options,
 			onTransferProgress: (stats) => {
@@ -44,7 +43,6 @@ export const solveProblem = async (problem: Problem, options: SolveProblemOption
 		if (typeof options.onPhaseChange === 'function') {
 			options.onPhaseChange('testing');
 		}
-		// oxlint-disable-next-line no-await-in-loop
 		const result = await runProblem(problem, code, {
 			debug: options.debug ?? false,
 			...(typeof options.vitestTimeoutSecs === 'number' ? {vitestTimeoutMs: options.vitestTimeoutSecs * 1000} : {}),

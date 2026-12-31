@@ -1,4 +1,4 @@
-import {describe, expect, test, vi} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {printRuntimeConfig} from './print-runtime-config.ts';
 import {type Problem} from './types.ts';
 import {DEFAULT_COOLDOWN_TEMP_THRESHOLD} from './config.ts';
@@ -12,10 +12,11 @@ const makeProblem = (name: string, category = 'logic'): Problem => ({
 });
 
 describe('printRuntimeConfig', () => {
-	test('prints runtime summary with category filter and auth mode', () => {
-		let loggedLines = 0;
-		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {
-			loggedLines += 1;
+	it('prints runtime summary with category filter and auth mode', () => {
+		const chunks: string[] = [];
+		const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array): boolean => {
+			chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString());
+			return true;
 		});
 
 		printRuntimeConfig([makeProblem('one')], {
@@ -32,13 +33,14 @@ describe('printRuntimeConfig', () => {
 			selectedCategories: ['logic'],
 		});
 
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('AI Test Harness'));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Auth:\s+api-key$/));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Thinking:\s+off$/));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Cooldown:\s+55°C$/));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Results file:\s+model-a\.json$/));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringMatching(/^Categories:\s+logic$/));
-		expect(loggedLines).toBeGreaterThan(0);
-		logSpy.mockRestore();
+		const output = chunks.join('');
+		expect(output).toContain('AI Test Harness');
+		expect(output).toMatch(/^Auth:\s+api-key$/mu);
+		expect(output).toMatch(/^Thinking:\s+off$/mu);
+		expect(output).toMatch(/^Cooldown:\s+55°C$/mu);
+		expect(output).toMatch(/^Results file:\s+model-a\.json$/mu);
+		expect(output).toMatch(/^Categories:\s+logic$/mu);
+		expect(output.length).toBeGreaterThan(0);
+		writeSpy.mockRestore();
 	});
 });

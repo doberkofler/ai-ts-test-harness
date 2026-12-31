@@ -2,81 +2,49 @@ import {type FailureKind} from './types.ts';
 
 const normalize = (value: string | undefined): string => (typeof value === 'string' ? value.toLowerCase() : '');
 
-export const isTimeoutErrorText = (error: string | undefined): boolean => {
-	const normalized = normalize(error);
-	if (normalized.length === 0) {
-		return false;
-	}
+const includesAny = (value: string, needles: readonly string[]): boolean => needles.some((needle) => value.includes(needle));
 
-	return normalized.includes('timed out') || normalized.includes('timeout') || normalized.includes('abort');
-};
+const TIMEOUT_MARKERS = ['timed out', 'timeout', 'abort'];
 
-const isAssertionErrorText = (error: string | undefined): boolean => {
-	const normalized = normalize(error);
-	if (normalized.length === 0) {
-		return false;
-	}
+const ASSERTION_MARKERS = ['assertionerror', 'err_assertion', 'expected values to be', 'did not match the regular expression'];
 
-	return (
-		normalized.includes('assertionerror') ||
-		normalized.includes('err_assertion') ||
-		normalized.includes('expected values to be') ||
-		normalized.includes('did not match the regular expression')
-	);
-};
+const CONNECTIVITY_MARKERS = [
+	'403',
+	'401',
+	'forbidden',
+	'unauthorized',
+	'cloudflare',
+	'challenge-platform',
+	'too many requests',
+	'rate limit',
+	'fetch failed',
+	'econnrefused',
+	'enotfound',
+	'unable to verify the first certificate',
+	'certificate',
+	'socket hang up',
+];
+
+const VITEST_MARKERS = ['vitest', 'failed tests:', 'no tests were executed'];
+
+const RUNTIME_MARKERS = ['typeerror', 'referenceerror', 'syntaxerror', 'rangeerror', 'assignment to constant variable', 'is not a function'];
+
+export const isTimeoutErrorText = (error: string | undefined): boolean => includesAny(normalize(error), TIMEOUT_MARKERS);
+
+const isAssertionErrorText = (error: string | undefined): boolean => includesAny(normalize(error), ASSERTION_MARKERS);
 
 export const isConnectivityErrorText = (error: string | undefined): boolean => {
 	const normalized = normalize(error);
-	if (normalized.length === 0) {
-		return false;
-	}
-
-	if (/^\d{3}\s*<html/i.test(normalized)) {
+	if (/^\d{3}\s*<html/iu.test(normalized)) {
 		return true;
 	}
 
-	return (
-		normalized.includes('403') ||
-		normalized.includes('401') ||
-		normalized.includes('forbidden') ||
-		normalized.includes('unauthorized') ||
-		normalized.includes('cloudflare') ||
-		normalized.includes('challenge-platform') ||
-		normalized.includes('too many requests') ||
-		normalized.includes('rate limit') ||
-		normalized.includes('fetch failed') ||
-		normalized.includes('econnrefused') ||
-		normalized.includes('enotfound') ||
-		normalized.includes('unable to verify the first certificate') ||
-		normalized.includes('certificate') ||
-		normalized.includes('socket hang up')
-	);
+	return includesAny(normalized, CONNECTIVITY_MARKERS);
 };
 
-const isVitestErrorText = (error: string | undefined): boolean => {
-	const normalized = normalize(error);
-	if (normalized.length === 0) {
-		return false;
-	}
+const isVitestErrorText = (error: string | undefined): boolean => includesAny(normalize(error), VITEST_MARKERS);
 
-	return normalized.includes('vitest') || normalized.includes('failed tests:') || normalized.includes('no tests were executed');
-};
-
-const isRuntimeErrorText = (error: string | undefined): boolean => {
-	const normalized = normalize(error);
-	if (normalized.length === 0) {
-		return false;
-	}
-
-	return (
-		normalized.includes('typeerror') ||
-		normalized.includes('referenceerror') ||
-		normalized.includes('syntaxerror') ||
-		normalized.includes('rangeerror') ||
-		normalized.includes('assignment to constant variable') ||
-		normalized.includes('is not a function')
-	);
-};
+const isRuntimeErrorText = (error: string | undefined): boolean => includesAny(normalize(error), RUNTIME_MARKERS);
 
 export const inferFailureKindFromErrorText = (error: string | undefined): FailureKind => {
 	if (isTimeoutErrorText(error)) {

@@ -20,9 +20,10 @@ export const getCpuTemperature = async (): Promise<number | undefined> => {
 		if (process.platform === 'darwin') {
 			try {
 				const output = execSync('ioreg -rn AppleSmartBattery | grep -i Temperature', {encoding: 'utf8'});
-				const match = /"Temperature" = (\d+)/.exec(output);
-				if (match) {
-					return Number(match[1]) / 100;
+				const match = /"Temperature" = (?<temperature>\d+)/u.exec(output);
+				const temperature = match?.groups?.['temperature'];
+				if (typeof temperature === 'string') {
+					return Number(temperature) / 100;
 				}
 			} catch {
 				// ignore
@@ -59,7 +60,7 @@ export const getSystemInfo = async (): Promise<SystemInfo> => {
 	const cpuModel = `${cpu.manufacturer} ${cpu.brand} (${cpu.cores} cores)`.trim();
 	const osString = `${osInfo.platform} ${osInfo.release} (${osInfo.arch})`;
 
-	let gpuString: string | undefined = undefined;
+	let gpuString: string | undefined;
 	if (Array.isArray(graphics.controllers) && graphics.controllers.length > 0) {
 		const gpus = graphics.controllers.map((c) => {
 			let name = `${c.vendor} ${c.model}`.trim();

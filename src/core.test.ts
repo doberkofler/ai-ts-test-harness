@@ -1,4 +1,4 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {parseCategoryFilter} from './core/problem-selection.ts';
 import {parseIntOption, parseOptionalNonEmptyOption, parseRequiredOption} from './core/parsing.ts';
 import {summarizeResults} from './core/results-summary.ts';
@@ -15,49 +15,49 @@ const llmMetrics = (llmDurationMs: number): Result['llm_metrics'] => ({
 });
 
 describe('parseIntOption', () => {
-	test('parses valid integers', () => {
+	it('parses valid integers', () => {
 		expect(parseIntOption('120', {optionName: '--llm-timeout', minimum: 1})).toBe(120);
 	});
 
-	test('throws for values below minimum', () => {
+	it('throws for values below minimum', () => {
 		expect(() => parseIntOption('0', {optionName: '--llm-timeout', minimum: 1})).toThrow('Invalid --llm-timeout value: 0');
 	});
 
-	test('throws for non-numeric values', () => {
+	it('throws for non-numeric values', () => {
 		expect(() => parseIntOption('abc', {optionName: '--llm-timeout', minimum: 1})).toThrow('Invalid --llm-timeout value: abc');
 	});
 });
 
 describe('parseRequiredOption', () => {
-	test('returns non-empty values', () => {
+	it('returns non-empty values', () => {
 		expect(parseRequiredOption('results.json', '--output')).toBe('results.json');
 	});
 
-	test('throws for empty values', () => {
+	it('throws for empty values', () => {
 		expect(() => parseRequiredOption('', '--output')).toThrow('Invalid --output value: ');
 	});
 });
 
 describe('parseOptionalNonEmptyOption', () => {
-	test('accepts undefined', () => {
+	it('accepts undefined', () => {
 		expect(parseOptionalNonEmptyOption(undefined, '--api-key')).toBeUndefined();
 	});
 
-	test('returns non-empty optional value', () => {
+	it('returns non-empty optional value', () => {
 		expect(parseOptionalNonEmptyOption('token', '--oauth-token')).toBe('token');
 	});
 
-	test('throws for empty optional value', () => {
+	it('throws for empty optional value', () => {
 		expect(() => parseOptionalNonEmptyOption('', '--api-key')).toThrow('Invalid --api-key value');
 	});
 });
 
 describe('parseFunctionNameFromSignature', () => {
-	test('extracts function names from signature strings', () => {
+	it('extracts function names from signature strings', () => {
 		expect(parseFunctionNameFromSignature('function sum(a: number, b: number): number')).toBe('sum');
 	});
 
-	test('throws when signature is invalid', () => {
+	it('throws when signature is invalid', () => {
 		expect(() => parseFunctionNameFromSignature('const sum = (a: number, b: number): number => a + b;')).toThrow(
 			'Unable to extract function name from signature',
 		);
@@ -65,14 +65,14 @@ describe('parseFunctionNameFromSignature', () => {
 });
 
 describe('summarizeResults', () => {
-	test('returns correct totals and pass rate', () => {
+	it('returns correct totals and pass rate', () => {
 		const results: Result[] = [
 			{problem: 'sum', category: 'arithmetic', program: 'return a + b;', passed: true, llm_metrics: llmMetrics(10)},
 			{problem: 'max', category: 'arithmetic', program: 'return Math.max(a, b);', passed: false, llm_metrics: llmMetrics(11)},
 			{problem: 'min', category: 'arithmetic', program: 'return Math.min(a, b);', passed: true, llm_metrics: llmMetrics(12)},
 		];
 
-		expect(summarizeResults(results)).toEqual({
+		expect(summarizeResults(results)).toStrictEqual({
 			total: 3,
 			passed: 2,
 			failed: 1,
@@ -80,8 +80,8 @@ describe('summarizeResults', () => {
 		});
 	});
 
-	test('handles empty result sets', () => {
-		expect(summarizeResults([])).toEqual({
+	it('handles empty result sets', () => {
+		expect(summarizeResults([])).toStrictEqual({
 			total: 0,
 			passed: 0,
 			failed: 0,
@@ -91,7 +91,7 @@ describe('summarizeResults', () => {
 });
 
 describe('parseRunCommandOptions', () => {
-	test('parses and validates run options', () => {
+	it('parses and validates run options', () => {
 		expect(
 			parseRunCommandOptions({
 				model: 'test-model',
@@ -105,7 +105,7 @@ describe('parseRunCommandOptions', () => {
 				test: 'fizzbuzz',
 				category: 'logic',
 			}),
-		).toEqual({
+		).toStrictEqual({
 			model: 'test-model',
 			thinking: 'on',
 			debug: false,
@@ -119,7 +119,7 @@ describe('parseRunCommandOptions', () => {
 		});
 	});
 
-	test('throws for invalid timeout values', () => {
+	it('throws for invalid timeout values', () => {
 		expect(() =>
 			parseRunCommandOptions({
 				model: 'test-model',
@@ -136,7 +136,7 @@ describe('parseRunCommandOptions', () => {
 		).toThrow('Invalid --llm-timeout value: 0');
 	});
 
-	test('throws for invalid thinking mode', () => {
+	it('throws for invalid thinking mode', () => {
 		expect(() =>
 			parseRunCommandOptions({
 				model: 'test-model',
@@ -155,7 +155,7 @@ describe('parseRunCommandOptions', () => {
 });
 
 describe('parseCategoryFilter', () => {
-	test('normalizes and deduplicates categories', () => {
-		expect(parseCategoryFilter('Logic, logic, Refactor')).toEqual(['logic', 'refactor']);
+	it('normalizes and deduplicates categories', () => {
+		expect(parseCategoryFilter('Logic, logic, Refactor')).toStrictEqual(['logic', 'refactor']);
 	});
 });

@@ -1,6 +1,7 @@
 import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {dirname, isAbsolute, join, resolve} from 'node:path';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {type CliOptions, startVitest} from 'vitest/node';
 import {DEFAULT_VITEST_TIMEOUT_SECS} from './config.ts';
 import {isTimeoutErrorText} from './failure-kind.ts';
@@ -21,7 +22,12 @@ type VitestRunLike = {
 	close: () => Promise<void>;
 };
 
-type StartVitestLike = (mode: 'test', cliFilters?: string[], options?: CliOptions) => Promise<VitestRunLike>;
+type StartVitestLike = (cliFilters?: string[], options?: CliOptions) => Promise<VitestRunLike>;
+
+const defaultStartVitest: StartVitestLike = async (cliFilters, options) => {
+	const runner = await startVitest(cliFilters, options);
+	return runner;
+};
 
 export type RunProblemOptions = {
 	debug?: boolean;
@@ -31,7 +37,7 @@ export type RunProblemOptions = {
 };
 
 const sanitizeErrorText = (value: string): string => {
-	const withoutAnsiEscapeCodes = value.replaceAll(String.fromCodePoint(27), '').replaceAll(/\[(?:\d{1,3};)*\d{1,3}m/g, '');
+	const withoutAnsiEscapeCodes = value.replaceAll(String.fromCodePoint(27), '').replaceAll(/\[(?:\d{1,3};)*\d{1,3}m/gu, '');
 
 	let sanitized = '';
 	for (const character of withoutAnsiEscapeCodes) {
@@ -187,7 +193,7 @@ const withMutedOutput = async <T>(run: () => Promise<T>): Promise<T> => {
 };
 
 const ensureSafeRelativePath = (value: string): string => {
-	if (isAbsolute(value)) {
+	if (path.isAbsolute(value)) {
 		throw new TypeError(`Artifact file path must be relative: ${value}`);
 	}
 
@@ -201,8 +207,8 @@ const ensureSafeRelativePath = (value: string): string => {
 const writeWorkspaceFiles = (rootDir: string, files: readonly WorkspaceFile[]): void => {
 	for (const file of files) {
 		const relativePath = ensureSafeRelativePath(file.path);
-		const fullPath = resolve(join(rootDir, relativePath));
-		mkdirSync(dirname(fullPath), {recursive: true});
+		const fullPath = path.resolve(path.join(rootDir, relativePath));
+		mkdirSync(path.dirname(fullPath), {recursive: true});
 		writeFileSync(fullPath, file.content, 'utf8');
 	}
 };
@@ -211,14 +217,14 @@ const readArtifactFromWorkspace = (rootDir: string, changedFiles: readonly Works
 	kind: 'changed-files-v1',
 	files: changedFiles.map((file) => ({
 		path: file.path,
-		content: readFileSync(resolve(join(rootDir, ensureSafeRelativePath(file.path))), 'utf8'),
+		content: readFileSync(path.resolve(path.join(rootDir, ensureSafeRelativePath(file.path))), 'utf8'),
 	})),
 });
 
 const readWorkspaceFilesSnapshot = (rootDir: string, files: readonly WorkspaceFile[]): WorkspaceFile[] =>
 	files.map((file) => ({
 		path: file.path,
-		content: readFileSync(resolve(join(rootDir, ensureSafeRelativePath(file.path))), 'utf8'),
+		content: readFileSync(path.resolve(path.join(rootDir, ensureSafeRelativePath(file.path))), 'utf8'),
 	}));
 
 const toTestedWorkspacePaths = (problemFiles: readonly WorkspaceFile[], artifactFiles: readonly WorkspaceFile[]): string[] => {
@@ -238,19 +244,21 @@ const readTestedWorkspaceFromWorkspace = (
 	artifactFiles: readonly WorkspaceFile[],
 ): ChangedFilesArtifact => ({
 	kind: 'changed-files-v1',
-	files: toTestedWorkspacePaths(problemFiles, artifactFiles).map((path) => ({
-		path,
-		content: readFileSync(resolve(join(rootDir, ensureSafeRelativePath(path))), 'utf8'),
+	files: toTestedWorkspacePaths(problemFiles, artifactFiles).map((filePath) => ({
+		path: filePath,
+		content: readFileSync(path.resolve(path.join(rootDir, ensureSafeRelativePath(filePath))), 'utf8'),
 	})),
 });
 
-const buildResultFromRunner = (
-	problem: Problem,
-	artifact: ChangedFilesArtifact,
-	testedWorkspace: ChangedFilesArtifact,
-	testsSnapshot: WorkspaceFile[],
-	runnerInstance: VitestRunLike,
-): ProblemExecutionResult => {
+type BuildResultInput = {
+	problem: Problem;
+	artifact: ChangedFilesArtifact;
+	testedWorkspace: ChangedFilesArtifact;
+	testsSnapshot: WorkspaceFile[];
+	runnerInstance: VitestRunLike;
+};
+
+const buildResultFromRunner = ({problem, artifact, testedWorkspace, testsSnapshot, runnerInstance}: BuildResultInput): ProblemExecutionResult => {
 	const executedFiles = runnerInstance.state.getFiles();
 	if (executedFiles.length === 0) {
 		return {
@@ -304,12 +312,12 @@ const buildResultFromRunner = (
 };
 
 export const runProblem = async (problem: Problem, artifact: ChangedFilesArtifact, options: RunProblemOptions = {}): Promise<ProblemExecutionResult> => {
-	const runVitest = options.startVitest ?? startVitest;
+	const runVitest = options.startVitest ?? defaultStartVitest;
 	const problemFiles = Array.isArray(problem.files) ? problem.files : [];
 	const problemTests = Array.isArray(problem.tests) ? problem.tests : [];
 	const timeoutMs =
 		typeof options.vitestTimeoutMs === 'number' && Number.isFinite(options.vitestTimeoutMs) ? options.vitestTimeoutMs : DEFAULT_VITEST_TIMEOUT_SECS * 1000;
-	const tempWorkspace = mkdtempSync(join(tmpdir(), 'ai-ts-harness-'));
+	const tempWorkspace = mkdtempSync(path.join(tmpdir(), 'ai-ts-harness-'));
 	let runnerInstance: VitestRunLike | undefined;
 
 	try {
@@ -318,19 +326,19 @@ export const runProblem = async (problem: Problem, artifact: ChangedFilesArtifac
 		writeWorkspaceFiles(tempWorkspace, problemTests);
 
 		try {
-			symlinkSync(resolve('node_modules'), join(tempWorkspace, 'node_modules'), 'junction');
+			symlinkSync(path.resolve('node_modules'), path.join(tempWorkspace, 'node_modules'), 'junction');
 		} catch {
 			// ignore symlink failures
 		}
 
-		const testPaths = problemTests.map((testFile) => resolve(join(tempWorkspace, ensureSafeRelativePath(testFile.path))));
+		const testPaths = problemTests.map((testFile) => path.resolve(path.join(tempWorkspace, ensureSafeRelativePath(testFile.path))));
 		if (testPaths.length === 0) {
 			throw new TypeError(`Problem has no test files: ${problem.name}`);
 		}
 
 		const runVitestOnce = async (): Promise<VitestRunLike> => {
 			process.env['NODE_PRESERVE_SYMLINKS'] = '1';
-			const runner = await runVitest('test', testPaths, {
+			const runner = await runVitest(testPaths, {
 				run: true,
 				watch: false,
 				silent: true,
@@ -338,28 +346,23 @@ export const runProblem = async (problem: Problem, artifact: ChangedFilesArtifac
 				testTimeout: timeoutMs,
 				reporters: ['dot'],
 				root: tempWorkspace,
-				// @ts-expect-error nodeOptions is valid
-				nodeOptions: ['--preserve-symlinks'],
+				execArgv: ['--preserve-symlinks'],
 			});
 			return runner;
 		};
 
 		const runVitestWithTimeout = async (): Promise<VitestRunLike> => {
 			const overallTimeoutMs = Math.max(timeoutMs * 2, 120_000);
-			let timeoutId: NodeJS.Timeout | undefined;
-			// eslint-disable-next-line promise/avoid-new, promise/param-names
-			const timeoutPromise = new Promise<never>((_resolve, reject) => {
-				timeoutId = setTimeout(() => {
-					reject(new Error(`Vitest run timed out after ${overallTimeoutMs}ms`));
-				}, overallTimeoutMs);
-			});
+			const timeoutController = new AbortController();
+			const timeoutPromise = (async (): Promise<never> => {
+				await delay(overallTimeoutMs, undefined, {signal: timeoutController.signal});
+				throw new Error(`Vitest run timed out after ${overallTimeoutMs}ms`);
+			})();
 			const vitestPromise = options.debug === true ? runVitestOnce() : withMutedOutput(runVitestOnce);
 			try {
 				return await Promise.race([vitestPromise, timeoutPromise]);
 			} finally {
-				if (timeoutId !== undefined) {
-					clearTimeout(timeoutId);
-				}
+				timeoutController.abort();
 			}
 		};
 
@@ -367,7 +370,7 @@ export const runProblem = async (problem: Problem, artifact: ChangedFilesArtifac
 		const persistedArtifact = readArtifactFromWorkspace(tempWorkspace, artifact.files);
 		const testedWorkspace = readTestedWorkspaceFromWorkspace(tempWorkspace, problemFiles, artifact.files);
 		const testsSnapshot = readWorkspaceFilesSnapshot(tempWorkspace, problemTests);
-		return buildResultFromRunner(problem, persistedArtifact, testedWorkspace, testsSnapshot, runnerInstance);
+		return buildResultFromRunner({problem, artifact: persistedArtifact, testedWorkspace, testsSnapshot, runnerInstance});
 	} catch (error) {
 		const errorText = getErrorOutput(error);
 		return {

@@ -1,39 +1,11 @@
 import {writeFileSync} from 'node:fs';
-import {parse, resolve} from 'node:path';
+import path from 'node:path';
 import {summarizeResults} from './core/results-summary.ts';
 import {escapeJsonForHtmlScript, type RunReportEntry} from './report-core.ts';
 
 const COMPARISON_REPORT_FILE = 'comparison.html';
 
-const renderIndexHtml = (entries: RunReportEntry[], directoryPath: string): string => {
-	const escapedEntries = escapeJsonForHtmlScript(
-		entries.map((entry) => {
-			const systemInfo = entry.payload.system_info;
-			const summary = summarizeResults(entry.payload.results);
-			const totalDurationMs = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.llm_duration_ms, 0);
-			const totalTokensReceived = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.tokens_received, 0);
-			const averageTokensPerSecond = totalDurationMs > 0 ? (totalTokensReceived * 1000) / totalDurationMs : 0;
-			return {
-				jsonFile: parse(entry.jsonPath).base,
-				htmlFile: parse(entry.htmlPath).base,
-				generatedAt: entry.payload.generated_at,
-				model: entry.payload.model,
-				passRate: summary.passRatePercent,
-				passed: summary.passed,
-				total: summary.total,
-				totalDurationMs,
-				averageTokensPerSecond,
-				hostname: typeof systemInfo === 'undefined' ? '' : systemInfo.hostname,
-				cpu: typeof systemInfo === 'undefined' ? '' : systemInfo.cpu,
-				gpu: typeof systemInfo === 'undefined' || typeof systemInfo.gpu !== 'string' ? '' : systemInfo.gpu,
-				ramGb: typeof systemInfo === 'undefined' ? 0 : systemInfo.ram_gb,
-				cpuTemp: typeof systemInfo === 'undefined' ? 0 : systemInfo.cpu_temp,
-				gpuTemp: typeof systemInfo === 'undefined' ? 0 : systemInfo.gpu_temp,
-			};
-		}),
-	);
-
-	return `<!doctype html>
+const INDEX_HTML_HEAD = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -126,7 +98,9 @@ a:hover { text-decoration: underline; }
 <main class="shell">
 	<section class="hero">
 		<h1>AI Test Harness Run Index</h1>
-		<p>Directory: ${directoryPath}</p>
+		<p>Directory: `;
+
+const INDEX_HTML_MIDDLE = `</p>
 	</section>
 	<section class="panel">
 		<div class="actions">
@@ -152,7 +126,9 @@ a:hover { text-decoration: underline; }
 	</section>
 </main>
 <script>
-const rows = ${escapedEntries};
+const rows = `;
+
+const INDEX_HTML_TAIL = `;
 rows.sort((a, b) => Date.parse(b.generatedAt) - Date.parse(a.generatedAt));
 
 const formatDuration = (durationMs) => durationMs < 1000
@@ -189,10 +165,40 @@ tbody.innerHTML = rows.map((row) => {
 </body>
 </html>
 `;
+
+const renderIndexHtml = (entries: RunReportEntry[], directoryPath: string): string => {
+	const escapedEntries = escapeJsonForHtmlScript(
+		entries.map((entry) => {
+			const systemInfo = entry.payload.system_info;
+			const summary = summarizeResults(entry.payload.results);
+			const totalDurationMs = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.llm_duration_ms, 0);
+			const totalTokensReceived = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.tokens_received, 0);
+			const averageTokensPerSecond = totalDurationMs > 0 ? (totalTokensReceived * 1000) / totalDurationMs : 0;
+			return {
+				jsonFile: path.parse(entry.jsonPath).base,
+				htmlFile: path.parse(entry.htmlPath).base,
+				generatedAt: entry.payload.generated_at,
+				model: entry.payload.model,
+				passRate: summary.passRatePercent,
+				passed: summary.passed,
+				total: summary.total,
+				totalDurationMs,
+				averageTokensPerSecond,
+				hostname: typeof systemInfo === 'undefined' ? '' : systemInfo.hostname,
+				cpu: typeof systemInfo === 'undefined' ? '' : systemInfo.cpu,
+				gpu: typeof systemInfo === 'undefined' || typeof systemInfo.gpu !== 'string' ? '' : systemInfo.gpu,
+				ramGb: typeof systemInfo === 'undefined' ? 0 : systemInfo.ram_gb,
+				cpuTemp: typeof systemInfo === 'undefined' ? 0 : systemInfo.cpu_temp,
+				gpuTemp: typeof systemInfo === 'undefined' ? 0 : systemInfo.gpu_temp,
+			};
+		}),
+	);
+
+	return `${INDEX_HTML_HEAD}${directoryPath}${INDEX_HTML_MIDDLE}${escapedEntries}${INDEX_HTML_TAIL}`;
 };
 
 export const writeIndexHtml = (entries: RunReportEntry[], outputDir: string): string => {
-	const indexPath = resolve(outputDir, 'index.html');
+	const indexPath = path.resolve(outputDir, 'index.html');
 	writeFileSync(indexPath, renderIndexHtml(entries, outputDir), 'utf8');
 	return indexPath;
 };

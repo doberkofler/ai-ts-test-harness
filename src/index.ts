@@ -1,10 +1,12 @@
-import {createCliProgram, registerGlobalCliOptions, normalizeCliOpts} from './cli-options.ts';
+import {type Command} from 'commander';
+import {type CliOpts, createCliProgram, registerGlobalCliOptions, normalizeCliOpts} from './cli-options.ts';
 import {toReportCommandOptions, toRunCommandOptions, toValidateCommandOptions} from './command-options.ts';
 import {authListCommand, authUseCommand, loginCommand, logoutCommand, modelsCommand} from './auth-commands.ts';
 import {printRuntimeConfig} from './print-runtime-config.ts';
 import {reportCommand} from './report.ts';
-import {createRerunFailedContext, createRunContext, runCommandWithContext} from './run.ts';
+import {type RunContext, createRerunFailedContext, createRunContext, runCommandWithContext} from './run.ts';
 import {validateCommand} from './validate.ts';
+import {writeErrorLine} from './output.ts';
 
 export const toCliErrorMessage = (error: unknown): string => {
 	if (error instanceof Error && typeof error.message === 'string' && error.message.length > 0) {
@@ -15,12 +17,50 @@ export const toCliErrorMessage = (error: unknown): string => {
 	return fallback.length > 0 ? fallback : 'Unexpected error';
 };
 
-const main = async (): Promise<void> => {
-	const program = createCliProgram();
-	registerGlobalCliOptions(program);
+const requireCliOpts = (rawOptions: unknown): CliOpts => {
+	const opts = normalizeCliOpts(rawOptions);
+	if (typeof opts === 'undefined') {
+		throw new TypeError('Invalid CLI options');
+	}
+	return opts;
+};
 
-	let commandExecuted = false;
+const executeRunContext = async (context: RunContext): Promise<void> => {
+	printRuntimeConfig(context.problems, context.runtimeConfig);
+	await runCommandWithContext(context);
+};
 
+type LoginActionOptions = {
+	apiKey?: string;
+	oauthToken?: string;
+	oauth?: boolean;
+	url?: string;
+	name?: string;
+	defaultModel?: string;
+	default?: boolean;
+};
+
+const toLoginOptions = (
+	options: LoginActionOptions,
+): {
+	apiKey?: string;
+	oauthToken?: string;
+	oauth?: boolean;
+	url?: string;
+	name?: string;
+	defaultModel?: string;
+	setDefault?: boolean;
+} => ({
+	...(typeof options.apiKey === 'string' ? {apiKey: options.apiKey} : {}),
+	...(typeof options.oauthToken === 'string' ? {oauthToken: options.oauthToken} : {}),
+	...(options.oauth === true ? {oauth: true} : {}),
+	...(typeof options.url === 'string' ? {url: options.url} : {}),
+	...(typeof options.name === 'string' ? {name: options.name} : {}),
+	...(typeof options.defaultModel === 'string' ? {defaultModel: options.defaultModel} : {}),
+	...(options.default === true ? {setDefault: true} : {}),
+});
+
+const registerLoginCommand = (program: Command, markExecuted: () => void): void => {
 	program
 		.command('login [provider]')
 		.description('Create or update a provider connection')
@@ -31,38 +71,18 @@ const main = async (): Promise<void> => {
 		.option('--name <name>', 'Connection name (defaults to provider id)')
 		.option('--default-model <model>', 'Default model for this connection')
 		.option('--default', 'Set this connection as default', false)
-		.action(
-			async (
-				provider: string | undefined,
-				options: {
-					apiKey?: string;
-					oauthToken?: string;
-					oauth?: boolean;
-					url?: string;
-					name?: string;
-					defaultModel?: string;
-					default?: boolean;
-				},
-			) => {
-				commandExecuted = true;
-				const loginOptions = {
-					...(typeof options.apiKey === 'string' ? {apiKey: options.apiKey} : {}),
-					...(typeof options.oauthToken === 'string' ? {oauthToken: options.oauthToken} : {}),
-					...(options.oauth === true ? {oauth: true} : {}),
-					...(typeof options.url === 'string' ? {url: options.url} : {}),
-					...(typeof options.name === 'string' ? {name: options.name} : {}),
-					...(typeof options.defaultModel === 'string' ? {defaultModel: options.defaultModel} : {}),
-					...(options.default === true ? {setDefault: true} : {}),
-				};
-				await loginCommand(provider, loginOptions);
-			},
-		);
+		.action(async (provider: string | undefined, options: LoginActionOptions) => {
+			markExecuted();
+			await loginCommand(provider, toLoginOptions(options));
+		});
+};
 
+const registerAuthCommands = (program: Command, markExecuted: () => void): void => {
 	program
 		.command('logout <connection>')
 		.description('Remove a provider connection')
 		.action((connection: string) => {
-			commandExecuted = true;
+			markExecuted();
 			logoutCommand(connection);
 		});
 
@@ -71,7 +91,7 @@ const main = async (): Promise<void> => {
 		.command('list')
 		.description('List saved provider connections')
 		.action(() => {
-			commandExecuted = true;
+			markExecuted();
 			authListCommand();
 		});
 
@@ -79,43 +99,37 @@ const main = async (): Promise<void> => {
 		.command('use <connection>')
 		.description('Set default provider connection')
 		.action((connection: string) => {
-			commandExecuted = true;
+			markExecuted();
 			authUseCommand(connection);
 		});
+};
 
+const registerModelsCommand = (program: Command, markExecuted: () => void): void => {
 	program
 		.command('models [search]')
 		.description('List models available for saved connections')
 		.action(async (search: string | undefined) => {
-			commandExecuted = true;
+			markExecuted();
 			await modelsCommand(search);
 		});
+};
 
+const registerRunCommands = (program: Command, markExecuted: () => void): void => {
 	program
 		.command('run')
 		.description('Run tests')
 		.action(async () => {
-			commandExecuted = true;
-			const opts = normalizeCliOpts(program.optsWithGlobals());
-			if (typeof opts === 'undefined') {
-				throw new TypeError('Invalid CLI options');
-			}
-
-			const runContext = createRunContext(toRunCommandOptions(opts));
-			printRuntimeConfig(runContext.problems, runContext.runtimeConfig);
-			await runCommandWithContext(runContext);
+			markExecuted();
+			const opts = requireCliOpts(program.optsWithGlobals());
+			await executeRunContext(createRunContext(toRunCommandOptions(opts)));
 		});
 
 	program
 		.command('validate')
 		.description('Validate problem tests against optional solutions')
 		.action(async () => {
-			commandExecuted = true;
-			const opts = normalizeCliOpts(program.optsWithGlobals());
-			if (typeof opts === 'undefined') {
-				throw new TypeError('Invalid CLI options');
-			}
-
+			markExecuted();
+			const opts = requireCliOpts(program.optsWithGlobals());
 			await validateCommand(toValidateCommandOptions(opts));
 		});
 
@@ -123,12 +137,8 @@ const main = async (): Promise<void> => {
 		.command('report')
 		.description('Rebuild reports for latest model result files')
 		.action(() => {
-			commandExecuted = true;
-			const opts = normalizeCliOpts(program.optsWithGlobals());
-			if (typeof opts === 'undefined') {
-				throw new TypeError('Invalid CLI options');
-			}
-
+			markExecuted();
+			const opts = requireCliOpts(program.optsWithGlobals());
 			reportCommand({
 				...toReportCommandOptions(opts),
 				allModels: program.getOptionValueSource('model') !== 'cli',
@@ -139,31 +149,37 @@ const main = async (): Promise<void> => {
 		.command('rerun-failed')
 		.description('Re-run only problems that failed in previous run for this model')
 		.action(async () => {
-			commandExecuted = true;
-			const opts = normalizeCliOpts(program.optsWithGlobals());
-			if (typeof opts === 'undefined') {
-				throw new TypeError('Invalid CLI options');
-			}
-
-			const runContext = createRerunFailedContext(toRunCommandOptions(opts));
-			printRuntimeConfig(runContext.problems, runContext.runtimeConfig);
-			await runCommandWithContext(runContext);
+			markExecuted();
+			const opts = requireCliOpts(program.optsWithGlobals());
+			await executeRunContext(createRerunFailedContext(toRunCommandOptions(opts)));
 		});
+};
 
+const registerDefaultAction = (program: Command, hasExecuted: () => boolean): void => {
 	program.action(async () => {
-		if (commandExecuted) {
+		if (hasExecuted()) {
 			return;
 		}
 
-		const opts = normalizeCliOpts(program.opts());
-		if (typeof opts === 'undefined') {
-			throw new TypeError('Invalid CLI options');
-		}
-
-		const runContext = createRunContext(toRunCommandOptions(opts));
-		printRuntimeConfig(runContext.problems, runContext.runtimeConfig);
-		await runCommandWithContext(runContext);
+		const opts = requireCliOpts(program.opts());
+		await executeRunContext(createRunContext(toRunCommandOptions(opts)));
 	});
+};
+
+const main = async (): Promise<void> => {
+	const program = createCliProgram();
+	registerGlobalCliOptions(program);
+
+	let commandExecuted = false;
+	const markExecuted = (): void => {
+		commandExecuted = true;
+	};
+
+	registerLoginCommand(program, markExecuted);
+	registerAuthCommands(program, markExecuted);
+	registerModelsCommand(program, markExecuted);
+	registerRunCommands(program, markExecuted);
+	registerDefaultAction(program, () => commandExecuted);
 
 	await program.parseAsync(process.argv);
 };
@@ -171,7 +187,7 @@ const main = async (): Promise<void> => {
 const isEntrypoint = process.argv[1] === import.meta.filename;
 if (isEntrypoint) {
 	await main().catch((error: unknown) => {
-		console.error(toCliErrorMessage(error));
+		writeErrorLine(toCliErrorMessage(error));
 		process.exitCode = 1;
 	});
 }

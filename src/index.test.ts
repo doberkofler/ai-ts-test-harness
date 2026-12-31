@@ -1,4 +1,4 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {buildExecuteRunOptions, buildRuntimeConfig, formatResultsFile, parseCategoryFilter, selectProblems, selectProblemsByFilters} from './run.ts';
 import {formatResultsHtmlFile, parseResultsFile} from './report.ts';
 import {toCliErrorMessage} from './index.ts';
@@ -30,7 +30,7 @@ const problems: Problem[] = [
 ];
 
 describe('formatResultsFile', () => {
-	test('returns lean payload fields', () => {
+	it('returns lean payload fields', () => {
 		const results: Result[] = [
 			{problem: 'sum', category: 'arithmetic', program: 'return a + b;', passed: true, llm_metrics: llmMetrics(10)},
 			{problem: 'max', category: 'arithmetic', program: 'return Math.max(a, b);', passed: false, error: 'boom', llm_metrics: llmMetrics(12)},
@@ -45,13 +45,13 @@ describe('formatResultsFile', () => {
 			debug: false,
 		});
 
-		expect(output.results).toEqual([
+		expect(output.results).toStrictEqual([
 			{problem: 'sum', category: 'arithmetic', program: 'return a + b;', passed: true, llm_metrics: llmMetrics(10)},
 			{problem: 'max', category: 'arithmetic', program: 'return Math.max(a, b);', passed: false, error: 'boom', llm_metrics: llmMetrics(12)},
 		]);
 	});
 
-	test('does not persist auth credentials into result payload', () => {
+	it('does not persist auth credentials into result payload', () => {
 		const output = formatResultsFile([], {
 			model: 'test-model',
 			provider: 'openrouter',
@@ -69,7 +69,7 @@ describe('formatResultsFile', () => {
 });
 
 describe('run context builders', () => {
-	test('buildRuntimeConfig keeps selected categories and auth settings', () => {
+	it('buildRuntimeConfig keeps selected categories and auth settings', () => {
 		const config = buildRuntimeConfig(
 			{
 				model: 'test-model',
@@ -97,7 +97,7 @@ describe('run context builders', () => {
 			},
 		);
 
-		expect(config).toEqual({
+		expect(config).toStrictEqual({
 			model: 'test-model',
 			thinking: 'off',
 			provider: 'openai',
@@ -114,7 +114,7 @@ describe('run context builders', () => {
 		});
 	});
 
-	test('buildExecuteRunOptions contains only execution options', () => {
+	it('buildExecuteRunOptions contains only execution options', () => {
 		const executeOptions = buildExecuteRunOptions(
 			{
 				model: 'test-model',
@@ -142,7 +142,7 @@ describe('run context builders', () => {
 			},
 		);
 
-		expect(executeOptions).toEqual({
+		expect(executeOptions).toStrictEqual({
 			model: 'anthropic/claude-3.7-sonnet',
 			provider: 'openrouter',
 			thinking: 'off',
@@ -157,7 +157,7 @@ describe('run context builders', () => {
 });
 
 describe('formatResultsHtmlFile', () => {
-	test('renders an interactive HTML report with summary and rows', () => {
+	it('renders an interactive HTML report with summary and rows', () => {
 		const results: Result[] = [
 			{problem: 'sum', category: 'arithmetic', program: 'return a + b;', passed: true, llm_metrics: llmMetrics(10)},
 			{problem: 'max', category: 'arithmetic', program: 'return Math.max(a, b);', passed: false, error: 'boom', llm_metrics: llmMetrics(12)},
@@ -200,7 +200,7 @@ describe('formatResultsHtmlFile', () => {
 });
 
 describe('parseResultsFile', () => {
-	test('parses a valid results payload', () => {
+	it('parses a valid results payload', () => {
 		const payload = formatResultsFile([{problem: 'sum', category: 'arithmetic', program: 'return a + b;', passed: true, llm_metrics: llmMetrics(10)}], {
 			model: 'test-model',
 			ollamaUrl: 'http://localhost:11434/v1',
@@ -209,66 +209,66 @@ describe('parseResultsFile', () => {
 			debug: false,
 		});
 
-		expect(parseResultsFile(JSON.stringify(payload))).toEqual(payload);
+		expect(parseResultsFile(JSON.stringify(payload))).toStrictEqual(payload);
 	});
 
-	test('throws for invalid results payload shape', () => {
-		expect(() => parseResultsFile(JSON.stringify({generated_at: '2025-01-01T00:00:00.000Z'}))).toThrow();
+	it('throws for invalid results payload shape', () => {
+		expect(() => parseResultsFile(JSON.stringify({generated_at: '2025-01-01T00:00:00.000Z'}))).toThrow(/Invalid input|model/u);
 	});
 });
 
 describe('parseCategoryFilter', () => {
-	test('parses comma separated values', () => {
-		expect(parseCategoryFilter('logic, refactor')).toEqual(['logic', 'refactor']);
+	it('parses comma separated values', () => {
+		expect(parseCategoryFilter('logic, refactor')).toStrictEqual(['logic', 'refactor']);
 	});
 
-	test('deduplicates and normalizes values', () => {
-		expect(parseCategoryFilter('Logic,logic')).toEqual(['logic']);
+	it('deduplicates and normalizes values', () => {
+		expect(parseCategoryFilter('Logic,logic')).toStrictEqual(['logic']);
 	});
 
-	test('throws for blank values', () => {
+	it('throws for blank values', () => {
 		expect(() => parseCategoryFilter('  ')).toThrow('Invalid --category value');
 	});
 
-	test('throws for empty items', () => {
+	it('throws for empty items', () => {
 		expect(() => parseCategoryFilter('logic,')).toThrow('Invalid --category value');
 	});
 });
 
 describe('selectProblems', () => {
-	test('returns all problems when --test is not provided', () => {
-		expect(selectProblems(problems)).toEqual(problems);
+	it('returns all problems when --test is not provided', () => {
+		expect(selectProblems(problems)).toStrictEqual(problems);
 	});
 
-	test('returns a single problem for an exact test name', () => {
-		expect(selectProblems(problems, 'fizzbuzz')).toEqual([problems[0]]);
+	it('returns a single problem for an exact test name', () => {
+		expect(selectProblems(problems, 'fizzbuzz')).toStrictEqual([problems[0]]);
 	});
 
-	test('throws for unknown test names', () => {
+	it('throws for unknown test names', () => {
 		expect(() => selectProblems(problems, 'does-not-exist')).toThrow('Unknown --test value: does-not-exist');
 	});
 
-	test('throws for blank test value', () => {
+	it('throws for blank test value', () => {
 		expect(() => selectProblems(problems, '   ')).toThrow('Invalid --test value:    ');
 	});
 });
 
 describe('selectProblemsByFilters', () => {
-	test('filters by category', () => {
-		expect(selectProblemsByFilters(problems, undefined, ['refactor'])).toEqual([problems[1]]);
+	it('filters by category', () => {
+		expect(selectProblemsByFilters(problems, undefined, ['refactor'])).toStrictEqual([problems[1]]);
 	});
 
-	test('throws if no category matches', () => {
+	it('throws if no category matches', () => {
 		expect(() => selectProblemsByFilters(problems, undefined, ['unknown'])).toThrow('No problems matched --category values: unknown');
 	});
 });
 
 describe('toCliErrorMessage', () => {
-	test('returns error message for Error instances', () => {
+	it('returns error message for Error instances', () => {
 		expect(toCliErrorMessage(new TypeError('No configured connections found.'))).toBe('No configured connections found.');
 	});
 
-	test('returns fallback text for unknown values', () => {
+	it('returns fallback text for unknown values', () => {
 		expect(toCliErrorMessage(null)).toBe('null');
 	});
 });

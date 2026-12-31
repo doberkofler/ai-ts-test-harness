@@ -1,8 +1,8 @@
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import path from 'node:path';
 import {gzipSync} from 'node:zlib';
-import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {formatResultsFile} from './run.ts';
 import {deriveHtmlOutputPath, printSummary, reportCommand, writeResultsHtmlFile} from './report.ts';
 import {type Result, type RuntimeConfig} from './types.ts';
@@ -29,83 +29,114 @@ const sampleResults: Result[] = [
 	{problem: 'max', category: 'arithmetic', program: 'return Math.max(a, b);', passed: false, error: 'first line\nsecond line', llm_metrics: llmMetrics(12)},
 ];
 
-describe('report helpers', () => {
-	let tempDir = '';
-	let originalCwd = '';
+let tempDir = '';
+let originalCwd = '';
 
+type StdoutCapture = {
+	output: () => string;
+	restore: () => void;
+};
+
+const captureStdout = (): StdoutCapture => {
+	const chunks: string[] = [];
+	const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array): boolean => {
+		chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString());
+		return true;
+	});
+	return {
+		output: (): string => chunks.join(''),
+		restore: (): void => {
+			writeSpy.mockRestore();
+		},
+	};
+};
+
+const beginTempWorkspace = (): void => {
+	tempDir = mkdtempSync(path.join(tmpdir(), 'report-command-'));
+	originalCwd = process.cwd();
+	process.chdir(tempDir);
+};
+
+const endTempWorkspace = (): void => {
+	process.chdir(originalCwd);
+	if (tempDir.length > 0) {
+		rmSync(tempDir, {recursive: true, force: true});
+	}
+};
+
+describe('report helpers', () => {
 	beforeEach(() => {
-		tempDir = mkdtempSync(join(tmpdir(), 'report-command-'));
-		originalCwd = process.cwd();
-		process.chdir(tempDir);
+		beginTempWorkspace();
 	});
 
 	afterEach(() => {
-		process.chdir(originalCwd);
-		if (tempDir.length > 0) {
-			rmSync(tempDir, {recursive: true, force: true});
-		}
+		endTempWorkspace();
 	});
 
-	test('derives html output path from json path', () => {
-		const jsonPath = join(tempDir, 'nested', 'results.json');
-		expect(deriveHtmlOutputPath(jsonPath)).toBe(join(tempDir, 'nested', 'results.html'));
+	it('derives html output path from json path', () => {
+		const jsonPath = path.join(tempDir, 'nested', 'results.json');
+		expect(deriveHtmlOutputPath(jsonPath)).toBe(path.join(tempDir, 'nested', 'results.html'));
 	});
 
-	test('derives html output path from compressed json path', () => {
-		const jsonPath = join(tempDir, 'nested', 'results.json.gz');
-		expect(deriveHtmlOutputPath(jsonPath)).toBe(join(tempDir, 'nested', 'results.html'));
+	it('derives html output path from compressed json path', () => {
+		const jsonPath = path.join(tempDir, 'nested', 'results.json.gz');
+		expect(deriveHtmlOutputPath(jsonPath)).toBe(path.join(tempDir, 'nested', 'results.html'));
 	});
 
-	test('writes html report to derived path when html output is omitted', () => {
-		const jsonPath = join(tempDir, 'results.json');
+	it('writes html report to derived path when html output is omitted', () => {
+		const jsonPath = path.join(tempDir, 'results.json');
 		const htmlPath = writeResultsHtmlFile(sampleResults, jsonPath, undefined, runtimeConfig);
 
-		expect(htmlPath).toBe(join(tempDir, 'results.html'));
+		expect(htmlPath).toBe(path.join(tempDir, 'results.html'));
 		expect(existsSync(htmlPath)).toBe(true);
 		expect(readFileSync(htmlPath, 'utf8')).toContain('<title>AI Test Harness Results</title>');
 	});
 
-	test('runs report command from json and writes html file', () => {
+	it('runs report command from json and writes html file', () => {
 		const payload = formatResultsFile(sampleResults, runtimeConfig);
-		const jsonPath = join(tempDir, 'results', 'test-model.json');
-		mkdirSync(join(tempDir, 'results'), {recursive: true});
-		const customHtmlPath = join(tempDir, 'custom-report.html');
+		const jsonPath = path.join(tempDir, 'results', 'test-model.json');
+		mkdirSync(path.join(tempDir, 'results'), {recursive: true});
+		const customHtmlPath = path.join(tempDir, 'custom-report.html');
 		writeFileSync(jsonPath, `${JSON.stringify(payload, undefined, 2)}\n`, 'utf8');
 
-		let loggedLines = 0;
-		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {
-			loggedLines += 1;
-		});
+		const stdoutCapture = captureStdout();
 
 		reportCommand({model: 'test-model', htmlOutput: customHtmlPath});
 
 		expect(existsSync(customHtmlPath)).toBe(true);
-		expect(loggedLines).toBeGreaterThan(0);
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Saved HTML report to file://'));
-		logSpy.mockRestore();
+		expect(stdoutCapture.output().length).toBeGreaterThan(0);
+		expect(stdoutCapture.output()).toContain('Saved HTML report to file://');
+		stdoutCapture.restore();
 	});
 
-	test('runs report command from compressed json and writes html file', () => {
+	it('runs report command from compressed json and writes html file', () => {
 		const payload = formatResultsFile(sampleResults, runtimeConfig);
-		const jsonPath = join(tempDir, 'results', 'test-model.json.gz');
-		mkdirSync(join(tempDir, 'results'), {recursive: true});
-		const customHtmlPath = join(tempDir, 'compressed-report.html');
+		const jsonPath = path.join(tempDir, 'results', 'test-model.json.gz');
+		mkdirSync(path.join(tempDir, 'results'), {recursive: true});
+		const customHtmlPath = path.join(tempDir, 'compressed-report.html');
 		writeFileSync(jsonPath, gzipSync(`${JSON.stringify(payload, undefined, 2)}\n`));
 
-		let loggedLines = 0;
-		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {
-			loggedLines += 1;
-		});
+		const stdoutCapture = captureStdout();
 
 		reportCommand({model: 'test-model', htmlOutput: customHtmlPath});
 
 		expect(existsSync(customHtmlPath)).toBe(true);
-		expect(loggedLines).toBeGreaterThan(0);
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Saved HTML report to file://'));
-		logSpy.mockRestore();
+		expect(stdoutCapture.output().length).toBeGreaterThan(0);
+		expect(stdoutCapture.output()).toContain('Saved HTML report to file://');
+		stdoutCapture.restore();
+	});
+});
+
+describe('report command multi-model reports', () => {
+	beforeEach(() => {
+		beginTempWorkspace();
 	});
 
-	test('rebuilds all reports and writes comparison report', () => {
+	afterEach(() => {
+		endTempWorkspace();
+	});
+
+	it('rebuilds all reports and writes comparison report', () => {
 		const firstPayload = formatResultsFile(sampleResults, {
 			...runtimeConfig,
 			model: 'model-a',
@@ -116,34 +147,31 @@ describe('report helpers', () => {
 			model: 'model-b',
 		});
 
-		const resultsDir = join(tempDir, 'results');
+		const resultsDir = path.join(tempDir, 'results');
 		mkdirSync(resultsDir, {recursive: true});
-		writeFileSync(join(resultsDir, 'model-a.json'), `${JSON.stringify(firstPayload, undefined, 2)}\n`, 'utf8');
-		writeFileSync(join(resultsDir, 'model-b.json.gz'), gzipSync(`${JSON.stringify(secondPayload, undefined, 2)}\n`));
+		writeFileSync(path.join(resultsDir, 'model-a.json'), `${JSON.stringify(firstPayload, undefined, 2)}\n`, 'utf8');
+		writeFileSync(path.join(resultsDir, 'model-b.json.gz'), gzipSync(`${JSON.stringify(secondPayload, undefined, 2)}\n`));
 
-		let loggedLines = 0;
-		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {
-			loggedLines += 1;
-		});
+		const stdoutCapture = captureStdout();
 
 		reportCommand({model: 'unused-default', htmlOutput: undefined, allModels: true});
 
-		expect(loggedLines).toBeGreaterThan(0);
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Rebuilt 2 HTML reports in'));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Saved HTML index to file://'));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Saved HTML comparison to file://'));
+		expect(stdoutCapture.output().length).toBeGreaterThan(0);
+		expect(stdoutCapture.output()).toContain('Rebuilt 2 HTML reports in');
+		expect(stdoutCapture.output()).toContain('Saved HTML index to file://');
+		expect(stdoutCapture.output()).toContain('Saved HTML comparison to file://');
 
-		expect(existsSync(join(resultsDir, 'model-a.html'))).toBe(true);
-		expect(existsSync(join(resultsDir, 'model-b.html'))).toBe(true);
-		expect(existsSync(join(resultsDir, 'index.html'))).toBe(true);
-		expect(existsSync(join(resultsDir, 'comparison.html'))).toBe(true);
+		expect(existsSync(path.join(resultsDir, 'model-a.html'))).toBe(true);
+		expect(existsSync(path.join(resultsDir, 'model-b.html'))).toBe(true);
+		expect(existsSync(path.join(resultsDir, 'index.html'))).toBe(true);
+		expect(existsSync(path.join(resultsDir, 'comparison.html'))).toBe(true);
 
-		const indexHtml = readFileSync(join(resultsDir, 'index.html'), 'utf8');
+		const indexHtml = readFileSync(path.join(resultsDir, 'index.html'), 'utf8');
 		expect(indexHtml).toContain('Open model comparison');
 		expect(indexHtml).toContain('Total LLM Duration');
 		expect(indexHtml).toContain('Avg Tokens/Sec');
 
-		const comparisonHtml = readFileSync(join(resultsDir, 'comparison.html'), 'utf8');
+		const comparisonHtml = readFileSync(path.join(resultsDir, 'comparison.html'), 'utf8');
 		expect(comparisonHtml).toContain('<title>AI Test Harness Model Comparison</title>');
 		expect(comparisonHtml).toContain('Pass Rate');
 		expect(comparisonHtml).toContain('Total LLM Duration');
@@ -152,10 +180,10 @@ describe('report helpers', () => {
 		expect(comparisonHtml).toContain('model-b');
 		expect(comparisonHtml).toContain('different scopes');
 
-		logSpy.mockRestore();
+		stdoutCapture.restore();
 	});
 
-	test('rebuilds all reports when model is set to all', () => {
+	it('rebuilds all reports when model is set to all', () => {
 		const firstPayload = formatResultsFile(sampleResults, {
 			...runtimeConfig,
 			model: 'model-a',
@@ -165,24 +193,30 @@ describe('report helpers', () => {
 			model: 'model-b',
 		});
 
-		const resultsDir = join(tempDir, 'results');
+		const resultsDir = path.join(tempDir, 'results');
 		mkdirSync(resultsDir, {recursive: true});
-		writeFileSync(join(resultsDir, 'model-a.json'), `${JSON.stringify(firstPayload, undefined, 2)}\n`, 'utf8');
-		writeFileSync(join(resultsDir, 'model-b.json'), `${JSON.stringify(secondPayload, undefined, 2)}\n`, 'utf8');
+		writeFileSync(path.join(resultsDir, 'model-a.json'), `${JSON.stringify(firstPayload, undefined, 2)}\n`, 'utf8');
+		writeFileSync(path.join(resultsDir, 'model-b.json'), `${JSON.stringify(secondPayload, undefined, 2)}\n`, 'utf8');
 
-		const logSpy = vi.spyOn(console, 'log').mockImplementation((line?: unknown) => {
-			if (line === '__never__') {
-				throw new TypeError('Unexpected log marker');
-			}
-		});
+		const stdoutCapture = captureStdout();
 
 		reportCommand({model: 'all', htmlOutput: undefined});
 
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Rebuilt 2 HTML reports in'));
-		logSpy.mockRestore();
+		expect(stdoutCapture.output()).toContain('Rebuilt 2 HTML reports in');
+		stdoutCapture.restore();
+	});
+});
+
+describe('report command selection', () => {
+	beforeEach(() => {
+		beginTempWorkspace();
 	});
 
-	test('throws when html output is set for multi-model report generation', () => {
+	afterEach(() => {
+		endTempWorkspace();
+	});
+
+	it('throws when html output is set for multi-model report generation', () => {
 		const firstPayload = formatResultsFile(sampleResults, {
 			...runtimeConfig,
 			model: 'model-a',
@@ -192,17 +226,17 @@ describe('report helpers', () => {
 			model: 'model-b',
 		});
 
-		const resultsDir = join(tempDir, 'results');
+		const resultsDir = path.join(tempDir, 'results');
 		mkdirSync(resultsDir, {recursive: true});
-		writeFileSync(join(resultsDir, 'model-a.json'), `${JSON.stringify(firstPayload, undefined, 2)}\n`, 'utf8');
-		writeFileSync(join(resultsDir, 'model-b.json'), `${JSON.stringify(secondPayload, undefined, 2)}\n`, 'utf8');
+		writeFileSync(path.join(resultsDir, 'model-a.json'), `${JSON.stringify(firstPayload, undefined, 2)}\n`, 'utf8');
+		writeFileSync(path.join(resultsDir, 'model-b.json'), `${JSON.stringify(secondPayload, undefined, 2)}\n`, 'utf8');
 
 		expect(() => {
-			reportCommand({model: 'all', htmlOutput: join(tempDir, 'combined.html')});
+			reportCommand({model: 'all', htmlOutput: path.join(tempDir, 'combined.html')});
 		}).toThrow('--html-output can only be used when a single .json/.json.gz file is selected');
 	});
 
-	test('picks latest result file per model when rebuilding all reports', () => {
+	it('picks latest result file per model when rebuilding all reports', () => {
 		const oldPayload = formatResultsFile(
 			[{problem: 'sum', category: 'arithmetic', program: 'return a + b;', passed: false, error: 'old run', llm_metrics: llmMetrics(10)}],
 			{
@@ -222,46 +256,49 @@ describe('report helpers', () => {
 			},
 		);
 
-		const resultsDir = join(tempDir, 'results');
+		const resultsDir = path.join(tempDir, 'results');
 		mkdirSync(resultsDir, {recursive: true});
-		const oldPath = join(resultsDir, 'model-a.json');
-		const newPath = join(resultsDir, 'model-a.json.gz');
+		const oldPath = path.join(resultsDir, 'model-a.json');
+		const newPath = path.join(resultsDir, 'model-a.json.gz');
 		writeFileSync(oldPath, `${JSON.stringify(oldPayload, undefined, 2)}\n`, 'utf8');
 		writeFileSync(newPath, gzipSync(`${JSON.stringify(newPayload, undefined, 2)}\n`));
-		writeFileSync(join(resultsDir, 'model-b.json'), `${JSON.stringify(secondModelPayload, undefined, 2)}\n`, 'utf8');
+		writeFileSync(path.join(resultsDir, 'model-b.json'), `${JSON.stringify(secondModelPayload, undefined, 2)}\n`, 'utf8');
 
 		const oldDate = new Date('2024-01-01T00:00:00.000Z');
 		const newDate = new Date('2024-01-01T00:00:10.000Z');
 		utimesSync(oldPath, oldDate, oldDate);
 		utimesSync(newPath, newDate, newDate);
 
-		const logSpy = vi.spyOn(console, 'log').mockImplementation((line?: unknown) => {
-			if (line === '__never__') {
-				throw new TypeError('Unexpected log marker');
-			}
-		});
+		const stdoutCapture = captureStdout();
 
 		reportCommand({model: 'all', htmlOutput: undefined});
 
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Rebuilt 2 HTML reports in'));
-		const modelAHtml = readFileSync(join(resultsDir, 'model-a.html'), 'utf8');
+		expect(stdoutCapture.output()).toContain('Rebuilt 2 HTML reports in');
+		const modelAHtml = readFileSync(path.join(resultsDir, 'model-a.html'), 'utf8');
 		expect(modelAHtml).toContain('PASS');
 		expect(modelAHtml).not.toContain('old run');
-		logSpy.mockRestore();
+		stdoutCapture.restore();
+	});
+});
+
+describe('report summary output', () => {
+	beforeEach(() => {
+		beginTempWorkspace();
 	});
 
-	test('prints only the first line of failed error output in summary', () => {
-		let capturedOutput = '';
-		const logSpy = vi.spyOn(console, 'log').mockImplementation((line?: unknown) => {
-			capturedOutput += `${String(line)}\n`;
-		});
+	afterEach(() => {
+		endTempWorkspace();
+	});
+
+	it('prints only the first line of failed error output in summary', () => {
+		const stdoutCapture = captureStdout();
 
 		printSummary(sampleResults);
 
-		expect(capturedOutput).toContain('first line');
-		expect(capturedOutput).not.toContain('second line');
-		expect(capturedOutput).toContain('Total LLM Time');
-		expect(capturedOutput).toContain('Avg Tokens/Sec');
-		logSpy.mockRestore();
+		expect(stdoutCapture.output()).toContain('first line');
+		expect(stdoutCapture.output()).not.toContain('second line');
+		expect(stdoutCapture.output()).toContain('Total LLM Time');
+		expect(stdoutCapture.output()).toContain('Avg Tokens/Sec');
+		stdoutCapture.restore();
 	});
 });

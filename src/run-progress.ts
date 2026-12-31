@@ -40,7 +40,7 @@ const formatEstimatedTokensPerSecond = (responseChars: number, elapsedMs: number
 	return `${formatCompactCount(tokensPerSecond)} tok/s`;
 };
 
-export const formatEstimatedTransferSummary = (transferStats: RunTransferStats, elapsedMs: number): string => {
+const formatEstimatedTransferSummary = (transferStats: RunTransferStats, elapsedMs: number): string => {
 	const promptTokens = estimateTokensFromChars(transferStats.promptChars);
 	const responseTokens = estimateTokensFromChars(transferStats.responseChars);
 	return `↑${formatCompactCount(promptTokens)}t ↓${formatCompactCount(responseTokens)}t ~${formatEstimatedTokensPerSecond(transferStats.responseChars, elapsedMs)}`;
@@ -52,13 +52,14 @@ export const formatLlmMetricsSummary = (llmMetrics: LlmMetrics): string =>
 export const formatProblemStartLine = (index: number, total: number, name: string): string =>
 	`${styleText(formatStep(index, total), STYLES.dim)} ${styleText(name, STYLES.bold)}`;
 
-export const formatRunningLiveLine = (
-	name: string,
-	elapsedMs: number,
-	phase: RunPhase = 'running',
-	transferStats?: RunTransferStats,
-	etaMs?: number,
-): string => {
+type RunningLiveLineOptions = {
+	phase?: RunPhase;
+	transferStats?: RunTransferStats | undefined;
+	etaMs?: number | undefined;
+};
+
+export const formatRunningLiveLine = (name: string, elapsedMs: number, options: RunningLiveLineOptions = {}): string => {
+	const {phase = 'running', transferStats, etaMs} = options;
 	const elapsedLabel = styleText(formatMs(elapsedMs, {style: 'timer'}), STYLES.dim);
 	const etaLabel = typeof etaMs === 'number' && Number.isFinite(etaMs) ? styleText(`ETA ${formatMs(Math.max(0, etaMs), {style: 'timer'})}`, STYLES.dim) : '';
 	if (phase === 'testing' || typeof transferStats === 'undefined') {

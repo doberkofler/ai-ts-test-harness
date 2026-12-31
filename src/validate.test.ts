@@ -1,4 +1,4 @@
-import {describe, expect, test, vi} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {type ChangedFilesArtifact, type Problem, type ProblemExecutionResult} from './types.ts';
 import {validateCommand} from './validate.ts';
 
@@ -27,8 +27,12 @@ const missingSolutionProblem: Problem = {
 };
 
 describe('validateCommand', () => {
-	test('runs provided solutions and negative checks', async () => {
-		const logSpy = vi.spyOn(console, 'log');
+	it('runs provided solutions and negative checks', async () => {
+		const chunks: string[] = [];
+		const logSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array): boolean => {
+			chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString());
+			return true;
+		});
 		const runProblemFn = vi.fn<RunProblemFn>(async (_problem: Problem, artifact: ChangedFilesArtifact) => {
 			await Promise.resolve();
 			const serialized = JSON.stringify(artifact);
@@ -48,14 +52,15 @@ describe('validateCommand', () => {
 		});
 
 		expect(runProblemFn).toHaveBeenCalledTimes(2);
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[ 1/1] arithmetic/sum'));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('no-solution-yet'));
-		expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('missing-solution'));
-		expect(logSpy).toHaveBeenCalledWith('Validation passed for 1/2 problems with solutions (2 checks).');
+		const output = chunks.join('');
+		expect(output).toContain('[ 1/1] arithmetic/sum');
+		expect(output).toContain('no-solution-yet');
+		expect(output).toContain('missing-solution');
+		expect(output).toContain('Validation passed for 1/2 problems with solutions (2 checks).');
 		logSpy.mockRestore();
 	});
 
-	test('throws when provided solution fails', async () => {
+	it('throws when provided solution fails', async () => {
 		const runProblemFn = vi.fn<RunProblemFn>(async (_problem, artifact) => {
 			await Promise.resolve();
 			return {
@@ -78,7 +83,7 @@ describe('validateCommand', () => {
 		).rejects.toThrow('provided solution failed tests');
 	});
 
-	test('throws when invalid solution is accepted', async () => {
+	it('throws when invalid solution is accepted', async () => {
 		const runProblemFn = vi.fn<RunProblemFn>(async (_problem, artifact) => {
 			await Promise.resolve();
 			return {

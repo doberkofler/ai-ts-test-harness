@@ -1,19 +1,20 @@
 import {mkdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
-import {join, resolve} from 'node:path';
+import path from 'node:path';
 import {gunzipSync, gzipSync} from 'node:zlib';
 import {DEFAULT_RESULTS_DIR} from './config.ts';
 import {resolveModelFromAuth, resolveRuntimeAuth, toExecuteRunOptions, type ResolvedModel} from './model-resolution.ts';
 import {loadProblems} from './load-problems.ts';
-import {parseCategoryFilter, selectProblems, selectProblemsByFilters} from './core/problem-selection.ts';
+import {parseCategoryFilter, selectProblemsByFilters} from './core/problem-selection.ts';
 import {executeProblems, type ExecuteRunOptions} from './run-execution.ts';
 import {formatResultsFile, parseResultsFile} from './results-file.ts';
 import {parseRunCommandOptions, type ParsedRunCommandOptions, type RunCommandOptions} from './run-options.ts';
 import {type Problem, type Result, type ResultsFile, type RuntimeConfig} from './types.ts';
 import {getSystemInfo} from './system-info.ts';
 import {reportCommand} from './report.ts';
+import {writeLine} from './output.ts';
 
-export {parseCategoryFilter, selectProblems, selectProblemsByFilters};
-export {formatResultsFile};
+export {parseCategoryFilter, selectProblems, selectProblemsByFilters} from './core/problem-selection.ts';
+export {formatResultsFile} from './results-file.ts';
 
 const AUTO_RESUME_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -40,9 +41,9 @@ type PreviousModelResults = {
 	payload: ResultsFile;
 };
 
-const getResultsDirectory = (): string => resolve(DEFAULT_RESULTS_DIR);
+const getResultsDirectory = (): string => path.resolve(DEFAULT_RESULTS_DIR);
 
-const toSafeModelName = (model: string): string => model.replaceAll(/[^a-z0-9.-]/gi, '_');
+const toSafeModelName = (model: string): string => model.replaceAll(/[^a-z0-9.-]/giu, '_');
 
 const isCompressedResultsPath = (value: string): boolean => value.toLowerCase().endsWith('.json.gz');
 
@@ -69,7 +70,7 @@ const getModelResultPaths = (
 	jsonPath: string;
 	gzPath: string;
 } => {
-	const jsonPath = resolve(join(outputDirectory, `${toSafeModelName(model)}.json`));
+	const jsonPath = path.resolve(path.join(outputDirectory, `${toSafeModelName(model)}.json`));
 	return {
 		openOutputPath: jsonPath,
 		finalOutputPath: compress ? `${jsonPath}.gz` : jsonPath,
@@ -309,8 +310,8 @@ export const buildExecuteRunOptions = (parsedOptions: ParsedRunCommandOptions, r
 		resolvedModel,
 	);
 
-export const writeResultsFile = (results: Result[], outputPath: string, config: RuntimeConfig): string => {
-	const resolvedOutputPath = resolve(outputPath);
+const writeResultsFile = (results: Result[], outputPath: string, config: RuntimeConfig): string => {
+	const resolvedOutputPath = path.resolve(outputPath);
 	const payload = formatResultsFile(results, config);
 	const serializedPayload = `${JSON.stringify(payload, undefined, 2)}\n`;
 	if (resolvedOutputPath.toLowerCase().endsWith('.gz')) {
@@ -392,7 +393,7 @@ export const runCommandWithContext = async (context: RunContext): Promise<{resul
 				? `Resuming open run from ${outputTargets.openOutputPath} (${outputTargets.resumeReason})`
 				: `Starting fresh run (${outputTargets.resumeReason})`;
 
-	console.log(startMessage);
+	writeLine(startMessage);
 
 	writeResultsFile(initialResults, outputTargets.openOutputPath, context.runtimeConfig);
 
@@ -408,7 +409,7 @@ export const runCommandWithContext = async (context: RunContext): Promise<{resul
 		rmSync(outputTargets.openOutputPath, {force: true});
 	}
 
-	console.log(`Saved JSON results to ${outputPath}`);
+	writeLine(`Saved JSON results to ${outputPath}`);
 	reportCommand({model: context.runtimeConfig.model, htmlOutput: undefined});
 
 	return {results, outputPath, config: context.runtimeConfig};

@@ -1,5 +1,5 @@
 import {existsSync, readdirSync, readFileSync, statSync} from 'node:fs';
-import {basename, dirname, join, relative, sep} from 'node:path';
+import path from 'node:path';
 import {z} from 'zod';
 import {type ChangedFilesArtifact, type Problem, type WorkspaceFile} from './types.ts';
 
@@ -11,7 +11,7 @@ const problemMetadataSchema = z
 	})
 	.strict();
 
-const normalizePath = (value: string): string => value.split(sep).join('/');
+const normalizePath = (value: string): string => value.split(path.sep).join('/');
 
 const normalizeCategory = (value: string): string => value.trim().toLowerCase();
 
@@ -20,7 +20,7 @@ const collectFilesRecursively = (rootDir: string): string[] => {
 	const walk = (currentDir: string): void => {
 		const entries = readdirSync(currentDir, {withFileTypes: true}).sort((left, right) => left.name.localeCompare(right.name));
 		for (const entry of entries) {
-			const absolutePath = join(currentDir, entry.name);
+			const absolutePath = path.join(currentDir, entry.name);
 			if (entry.isDirectory()) {
 				walk(absolutePath);
 				continue;
@@ -33,7 +33,9 @@ const collectFilesRecursively = (rootDir: string): string[] => {
 	};
 
 	walk(rootDir);
-	return allFiles.sort((leftPath, rightPath) => normalizePath(relative(rootDir, leftPath)).localeCompare(normalizePath(relative(rootDir, rightPath))));
+	return allFiles.sort((leftPath, rightPath) =>
+		normalizePath(path.relative(rootDir, leftPath)).localeCompare(normalizePath(path.relative(rootDir, rightPath))),
+	);
 };
 
 const loadWorkspaceFiles = (rootDir: string): WorkspaceFile[] => {
@@ -42,13 +44,13 @@ const loadWorkspaceFiles = (rootDir: string): WorkspaceFile[] => {
 	}
 
 	return collectFilesRecursively(rootDir).map((filePath) => ({
-		path: normalizePath(relative(rootDir, filePath)),
+		path: normalizePath(path.relative(rootDir, filePath)),
 		content: readFileSync(filePath, 'utf8'),
 	}));
 };
 
 const loadOptionalSolution = (problemDir: string): ChangedFilesArtifact | undefined => {
-	const solutionDir = join(problemDir, 'solution');
+	const solutionDir = path.join(problemDir, 'solution');
 	if (!existsSync(solutionDir) || !statSync(solutionDir).isDirectory()) {
 		return undefined;
 	}
@@ -60,14 +62,14 @@ const loadOptionalSolution = (problemDir: string): ChangedFilesArtifact | undefi
 };
 
 const parseProblemFromPath = (rootDir: string, metadataFilePath: string): Problem => {
-	const problemDir = dirname(metadataFilePath);
-	const slug = basename(problemDir);
+	const problemDir = path.dirname(metadataFilePath);
+	const slug = path.basename(problemDir);
 	if (slug.length === 0) {
 		throw new TypeError(`Unable to derive problem name from path: ${metadataFilePath}`);
 	}
 
-	const relativeProblemDir = normalizePath(relative(rootDir, problemDir));
-	const categoryFromPath = normalizeCategory(normalizePath(dirname(relativeProblemDir)));
+	const relativeProblemDir = normalizePath(path.relative(rootDir, problemDir));
+	const categoryFromPath = normalizeCategory(normalizePath(path.dirname(relativeProblemDir)));
 	if (categoryFromPath === '.' || categoryFromPath.length === 0) {
 		throw new TypeError(`Problem directory must be nested under a category: ${problemDir}`);
 	}
@@ -83,15 +85,15 @@ const parseProblemFromPath = (rootDir: string, metadataFilePath: string): Proble
 		category: categoryFromPath,
 		description: metadata.description,
 		...(typeof metadata.llm_timeout === 'number' ? {llm_timeout: metadata.llm_timeout} : {}),
-		files: loadWorkspaceFiles(join(problemDir, 'files')),
-		tests: loadWorkspaceFiles(join(problemDir, 'tests')),
+		files: loadWorkspaceFiles(path.join(problemDir, 'files')),
+		tests: loadWorkspaceFiles(path.join(problemDir, 'tests')),
 		...(typeof solution === 'undefined' ? {} : {solution}),
 	};
 };
 
 const collectProblemMetadataFiles = (rootDir: string): string[] =>
 	collectFilesRecursively(rootDir)
-		.filter((filePath) => basename(filePath) === 'problem.json')
-		.sort((leftPath, rightPath) => normalizePath(relative(rootDir, leftPath)).localeCompare(normalizePath(relative(rootDir, rightPath))));
+		.filter((filePath) => path.basename(filePath) === 'problem.json')
+		.sort((leftPath, rightPath) => normalizePath(path.relative(rootDir, leftPath)).localeCompare(normalizePath(path.relative(rootDir, rightPath))));
 
-export const loadProblems = (dir: string): Problem[] => collectProblemMetadataFiles(dir).map((path) => parseProblemFromPath(dir, path));
+export const loadProblems = (dir: string): Problem[] => collectProblemMetadataFiles(dir).map((metadataFilePath) => parseProblemFromPath(dir, metadataFilePath));

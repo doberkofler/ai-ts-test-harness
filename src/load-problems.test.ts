@@ -1,39 +1,39 @@
 import {mkdtempSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {describe, expect, test} from 'vitest';
+import path from 'node:path';
+import {describe, expect, it} from 'vitest';
 import {loadProblems} from './load-problems.ts';
 
-const createTempProblemsDir = (): string => mkdtempSync(join(tmpdir(), 'problem-loader-'));
+const createTempProblemsDir = (): string => mkdtempSync(path.join(tmpdir(), 'problem-loader-'));
 
 const writeJson = (filePath: string, value: unknown): void => {
 	writeFileSync(filePath, `${JSON.stringify(value, undefined, 2)}\n`, 'utf8');
 };
 
 describe('loadProblems', () => {
-	test('loads problem directories recursively and sorts by path', () => {
+	it('loads problem directories recursively and sorts by path', () => {
 		const root = createTempProblemsDir();
 
 		try {
-			const addDir = join(root, 'algorithms', 'add');
-			const fizzbuzzDir = join(root, 'logic', 'fizzbuzz');
-			mkdirSync(join(addDir, 'files', 'src'), {recursive: true});
-			mkdirSync(join(addDir, 'tests'), {recursive: true});
-			mkdirSync(join(fizzbuzzDir, 'files', 'src'), {recursive: true});
-			mkdirSync(join(fizzbuzzDir, 'tests'), {recursive: true});
+			const addDir = path.join(root, 'algorithms', 'add');
+			const fizzbuzzDir = path.join(root, 'logic', 'fizzbuzz');
+			mkdirSync(path.join(addDir, 'files', 'src'), {recursive: true});
+			mkdirSync(path.join(addDir, 'tests'), {recursive: true});
+			mkdirSync(path.join(fizzbuzzDir, 'files', 'src'), {recursive: true});
+			mkdirSync(path.join(fizzbuzzDir, 'tests'), {recursive: true});
 
-			writeJson(join(addDir, 'problem.json'), {version: 1, description: 'add two values'});
-			writeFileSync(join(addDir, 'files', 'src', 'sum.ts'), 'export const sum = (a: number, b: number): number => a + b;\n', 'utf8');
-			writeFileSync(join(addDir, 'tests', 'sum.test.ts'), "import {expect, test} from 'vitest';\n", 'utf8');
+			writeJson(path.join(addDir, 'problem.json'), {version: 1, description: 'add two values'});
+			writeFileSync(path.join(addDir, 'files', 'src', 'sum.ts'), 'export const sum = (a: number, b: number): number => a + b;\n', 'utf8');
+			writeFileSync(path.join(addDir, 'tests', 'sum.test.ts'), "import {expect, it} from 'vitest';\n", 'utf8');
 
-			writeJson(join(fizzbuzzDir, 'problem.json'), {version: 1, description: 'fizzbuzz', llm_timeout: 7});
-			writeFileSync(join(fizzbuzzDir, 'files', 'src', 'fizzbuzz.ts'), 'export const fizzbuzz = (): string => "ok";\n', 'utf8');
-			writeFileSync(join(fizzbuzzDir, 'tests', 'fizzbuzz.test.ts'), "import {expect, test} from 'vitest';\n", 'utf8');
+			writeJson(path.join(fizzbuzzDir, 'problem.json'), {version: 1, description: 'fizzbuzz', llm_timeout: 7});
+			writeFileSync(path.join(fizzbuzzDir, 'files', 'src', 'fizzbuzz.ts'), 'export const fizzbuzz = (): string => "ok";\n', 'utf8');
+			writeFileSync(path.join(fizzbuzzDir, 'tests', 'fizzbuzz.test.ts'), "import {expect, it} from 'vitest';\n", 'utf8');
 
 			const loaded = loadProblems(root);
-			expect(loaded.map((problem) => problem.name)).toEqual(['add', 'fizzbuzz']);
-			expect(loaded.map((problem) => problem.category)).toEqual(['algorithms', 'logic']);
-			if (!loaded[0]) {
+			expect(loaded.map((problem) => problem.name)).toStrictEqual(['add', 'fizzbuzz']);
+			expect(loaded.map((problem) => problem.category)).toStrictEqual(['algorithms', 'logic']);
+			if (typeof loaded[0] === 'undefined') {
 				throw new TypeError('expected first problem');
 			}
 			if (!Array.isArray(loaded[0].tests)) {
@@ -50,14 +50,14 @@ describe('loadProblems', () => {
 		}
 	});
 
-	test('throws when a problem has no category directory', () => {
+	it('throws when a problem has no category directory', () => {
 		const root = createTempProblemsDir();
 
 		try {
-			const problemDir = join(root, 'no-category-problem');
-			mkdirSync(join(problemDir, 'files'), {recursive: true});
-			mkdirSync(join(problemDir, 'tests'), {recursive: true});
-			writeJson(join(problemDir, 'problem.json'), {version: 1, description: 'bad'});
+			const problemDir = path.join(root, 'no-category-problem');
+			mkdirSync(path.join(problemDir, 'files'), {recursive: true});
+			mkdirSync(path.join(problemDir, 'tests'), {recursive: true});
+			writeJson(path.join(problemDir, 'problem.json'), {version: 1, description: 'bad'});
 
 			expect(() => loadProblems(root)).toThrow('nested under a category');
 		} finally {
@@ -65,24 +65,24 @@ describe('loadProblems', () => {
 		}
 	});
 
-	test('loads optional solution artifact from solution directory', () => {
+	it('loads optional solution artifact from solution directory', () => {
 		const root = createTempProblemsDir();
 
 		try {
-			const problemDir = join(root, 'logic', 'with-solution');
-			mkdirSync(join(problemDir, 'files'), {recursive: true});
-			mkdirSync(join(problemDir, 'tests'), {recursive: true});
-			mkdirSync(join(problemDir, 'solution'), {recursive: true});
-			writeJson(join(problemDir, 'problem.json'), {version: 1, description: 'desc'});
-			writeFileSync(join(problemDir, 'files', 'index.ts'), 'export const value = 1;\n', 'utf8');
-			writeFileSync(join(problemDir, 'tests', 'index.test.ts'), "import {expect, test} from 'vitest';\n", 'utf8');
-			writeFileSync(join(problemDir, 'solution', 'index.ts'), 'export const value = 2;\n', 'utf8');
+			const problemDir = path.join(root, 'logic', 'with-solution');
+			mkdirSync(path.join(problemDir, 'files'), {recursive: true});
+			mkdirSync(path.join(problemDir, 'tests'), {recursive: true});
+			mkdirSync(path.join(problemDir, 'solution'), {recursive: true});
+			writeJson(path.join(problemDir, 'problem.json'), {version: 1, description: 'desc'});
+			writeFileSync(path.join(problemDir, 'files', 'index.ts'), 'export const value = 1;\n', 'utf8');
+			writeFileSync(path.join(problemDir, 'tests', 'index.test.ts'), "import {expect, it} from 'vitest';\n", 'utf8');
+			writeFileSync(path.join(problemDir, 'solution', 'index.ts'), 'export const value = 2;\n', 'utf8');
 
 			const [loaded] = loadProblems(root);
-			if (!loaded) {
+			if (typeof loaded === 'undefined') {
 				throw new TypeError('expected loaded problem');
 			}
-			expect(loaded.solution).toEqual({
+			expect(loaded.solution).toStrictEqual({
 				kind: 'changed-files-v1',
 				files: [{path: 'index.ts', content: 'export const value = 2;\n'}],
 			});

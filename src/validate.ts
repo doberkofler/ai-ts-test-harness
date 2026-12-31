@@ -1,16 +1,16 @@
-import {startVitest} from 'vitest/node';
 import {parseCategoryFilter, selectProblemsByFilters} from './core/problem-selection.ts';
 import {clearLiveLine, replaceLiveLine, supportsLiveLine, writeLiveLine} from './core/tty-live-line.ts';
 import {loadProblems} from './load-problems.ts';
 import {formatCompletedProblemLine, formatProblemDisplayName, formatProblemStartLine, formatRunningLiveLine} from './run-progress.ts';
 import {runProblem} from './runner.ts';
-import {type ChangedFilesArtifact, type Problem} from './types.ts';
+import {type ChangedFilesArtifact, type Problem, type ProblemExecutionResult} from './types.ts';
+import {writeLine} from './output.ts';
 
 const createInvalidSolution = (problem: Problem): ChangedFilesArtifact => {
 	const [firstFile] = Array.isArray(problem.files) ? problem.files : [];
 	return {
 		kind: 'changed-files-v1',
-		files: firstFile ? [{path: firstFile.path, content: 'export const __invalid_solution__ = true;\\n'}] : [],
+		files: firstFile ? [{path: firstFile.path, content: 'export const __invalid_solution__ = true;\n'}] : [],
 	};
 };
 
@@ -47,14 +47,14 @@ const printValidationTable = (rows: readonly ValidationTableRow[]): void => {
 	});
 
 	const horizontalRule = createHorizontalRule(widths);
-	console.log(horizontalRule);
-	console.log(createRow(headers, widths));
-	console.log(horizontalRule);
+	writeLine(horizontalRule);
+	writeLine(createRow(headers, widths));
+	writeLine(horizontalRule);
 	for (const row of rows) {
 		const values = headers.map((header) => row[header]);
-		console.log(createRow(values, widths));
+		writeLine(createRow(values, widths));
 	}
-	console.log(horizontalRule);
+	writeLine(horizontalRule);
 };
 
 const createProvidedSolution = (problem: Problem): ChangedFilesArtifact => {
@@ -78,14 +78,148 @@ export type ValidateCommandOptions = {
 	clearIntervalFn?: (timerId: ReturnType<typeof setInterval>) => void;
 };
 
+type ValidateRuntimeDeps = {
+	stream: NodeJS.WriteStream;
+	log: (message: string) => void;
+	now: () => number;
+	setIntervalFn: (callback: () => void, delayMs: number) => ReturnType<typeof setInterval>;
+	clearIntervalFn: (timerId: ReturnType<typeof setInterval>) => void;
+	showLiveTimer: boolean;
+	debug: boolean;
+	runProblemFn: typeof runProblem;
+};
+
+type LiveTimerHandle = {
+	stop: () => void;
+};
+
+const startLiveTimer = (input: {
+	showLiveTimer: boolean;
+	stream: NodeJS.WriteStream;
+	problemDisplayName: string;
+	now: () => number;
+	setIntervalFn: (callback: () => void, delayMs: number) => ReturnType<typeof setInterval>;
+	clearIntervalFn: (timerId: ReturnType<typeof setInterval>) => void;
+}): LiveTimerHandle => {
+	if (!input.showLiveTimer) {
+		return {stop: (): void => undefined};
+	}
+
+	const startedAtMs = input.now();
+	writeLiveLine(input.stream, formatRunningLiveLine(input.problemDisplayName, 0));
+	const timerId = input.setIntervalFn(() => {
+		replaceLiveLine(input.stream, formatRunningLiveLine(input.problemDisplayName, input.now() - startedAtMs));
+	}, 1000);
+
+	return {
+		stop: (): void => {
+			input.clearIntervalFn(timerId);
+			clearLiveLine(input.stream);
+		},
+	};
+};
+
+const runWithLiveTimer = async <ResultType>(timer: LiveTimerHandle, operation: Promise<ResultType>): Promise<ResultType> => {
+	try {
+		return await operation;
+	} finally {
+		timer.stop();
+	}
+};
+
+type AttemptOutcome = {
+	result: ProblemExecutionResult;
+	durationMs: number;
+};
+
+const runValidationAttempt = async (problem: Problem, artifact: ChangedFilesArtifact, deps: ValidateRuntimeDeps): Promise<AttemptOutcome> => {
+	const startedAtMs = deps.now();
+	const result = await deps.runProblemFn(problem, artifact, {debug: deps.debug});
+	return {result, durationMs: Math.max(0, deps.now() - startedAtMs)};
+};
+
+type ProblemCheckOutcome = {
+	checks: number;
+	issueMessages: string[];
+	failures: string[];
+	durationMs: number;
+};
+
+const checkProblemSolutions = async (problem: Problem, deps: ValidateRuntimeDeps): Promise<ProblemCheckOutcome> => {
+	const solution = createProvidedSolution(problem);
+	const issueMessages: string[] = [];
+	const failures: string[] = [];
+
+	const solutionOutcome = await runValidationAttempt(problem, solution, deps);
+	if (!solutionOutcome.result.passed) {
+		const issue = `provided solution failed tests (${solutionOutcome.result.error ?? 'unknown error'})`;
+		failures.push(formatFailure(problem.name, issue));
+		issueMessages.push(issue);
+	}
+
+	const invalidOutcome = await runValidationAttempt(problem, createInvalidSolution(problem), deps);
+	if (invalidOutcome.result.passed) {
+		const issue = 'tests accepted an intentionally invalid solution';
+		failures.push(formatFailure(problem.name, issue));
+		issueMessages.push(issue);
+	}
+
+	return {
+		checks: 2,
+		issueMessages,
+		failures,
+		durationMs: solutionOutcome.durationMs + invalidOutcome.durationMs,
+	};
+};
+
+const validateSolvedProblem = async (input: {
+	problem: Problem & {solution: NonNullable<Problem['solution']>};
+	index: number;
+	total: number;
+	deps: ValidateRuntimeDeps;
+}): Promise<ProblemCheckOutcome> => {
+	const {problem, index, total, deps} = input;
+	const problemDisplayName = formatProblemDisplayName(problem.category, problem.name);
+	if (!deps.showLiveTimer) {
+		deps.log(formatProblemStartLine(index, total, problemDisplayName));
+	}
+
+	const startedAtMs = deps.now();
+	const timer = startLiveTimer({
+		showLiveTimer: deps.showLiveTimer,
+		stream: deps.stream,
+		problemDisplayName,
+		now: deps.now,
+		setIntervalFn: deps.setIntervalFn,
+		clearIntervalFn: deps.clearIntervalFn,
+	});
+	const outcome = await runWithLiveTimer(timer, checkProblemSolutions(problem, deps));
+	const passed = outcome.issueMessages.length === 0;
+	deps.log(
+		formatCompletedProblemLine({
+			index,
+			total,
+			name: problemDisplayName,
+			passed,
+			durationMs: Math.max(outcome.durationMs, deps.now() - startedAtMs),
+			preferUnicode: deps.stream.isTTY,
+		}),
+	);
+	return outcome;
+};
+
 export const validateCommand = async (options: ValidateCommandOptions): Promise<void> => {
 	const stream = options.stream ?? process.stdout;
-	const log = options.log ?? console.log;
-	const now = options.now ?? Date.now;
-	const setIntervalFn = options.setIntervalFn ?? setInterval;
-	const clearIntervalFn = options.clearIntervalFn ?? clearInterval;
-	const preferUnicode = stream.isTTY;
-	const showLiveTimer = supportsLiveLine(stream) && !options.debug;
+	const deps: ValidateRuntimeDeps = {
+		stream,
+		log: options.log ?? writeLine,
+		now: options.now ?? Date.now,
+		setIntervalFn: options.setIntervalFn ?? setInterval,
+		clearIntervalFn: options.clearIntervalFn ?? clearInterval,
+		showLiveTimer: supportsLiveLine(stream) && !options.debug,
+		debug: options.debug,
+		runProblemFn: options.runProblemFn ?? runProblem,
+	};
 
 	const allProblems = (options.loadProblemsFn ?? loadProblems)('./src/problems');
 	const selectedCategories = parseCategoryFilter(options.category);
@@ -104,76 +238,17 @@ export const validateCommand = async (options: ValidateCommandOptions): Promise<
 	const failures: string[] = [];
 
 	for (const [index, problem] of solvedProblems.entries()) {
-		const problemDisplayName = formatProblemDisplayName(problem.category, problem.name);
-		if (!showLiveTimer) {
-			log(formatProblemStartLine(index, solvedProblems.length, problemDisplayName));
-		}
-
-		const startedAtMs = now();
-		let timerId: ReturnType<typeof setInterval> | undefined;
-		if (showLiveTimer) {
-			writeLiveLine(stream, formatRunningLiveLine(problemDisplayName, 0));
-			timerId = setIntervalFn(() => {
-				replaceLiveLine(stream, formatRunningLiveLine(problemDisplayName, now() - startedAtMs));
-			}, 1000);
-		}
-
-		const solution = createProvidedSolution(problem);
 		const tableRow = validationTable.find((row) => row.problem === problem.name);
 		if (typeof tableRow === 'undefined') {
 			throw new TypeError(`Unable to find validation row for problem "${problem.name}"`);
 		}
 
-		const issueMessages: string[] = [];
-		let totalDurationMs = 0;
-		try {
-			checks += 1;
-			const providedSolutionStartedAtMs = now();
-			// oxlint-disable-next-line no-await-in-loop
-			const solutionResult = await (options.runProblemFn ?? runProblem)(problem, solution, {
-				debug: options.debug,
-				startVitest,
-			});
-			totalDurationMs += Math.max(0, now() - providedSolutionStartedAtMs);
-			if (!solutionResult.passed) {
-				const issue = `provided solution failed tests (${solutionResult.error ?? 'unknown error'})`;
-				failures.push(formatFailure(problem.name, issue));
-				issueMessages.push(issue);
-			}
-
-			checks += 1;
-			const invalidSolutionStartedAtMs = now();
-			// oxlint-disable-next-line no-await-in-loop
-			const invalidResult = await (options.runProblemFn ?? runProblem)(problem, createInvalidSolution(problem), {
-				debug: options.debug,
-				startVitest,
-			});
-			totalDurationMs += Math.max(0, now() - invalidSolutionStartedAtMs);
-			if (invalidResult.passed) {
-				const issue = 'tests accepted an intentionally invalid solution';
-				failures.push(formatFailure(problem.name, issue));
-				issueMessages.push(issue);
-			}
-		} finally {
-			if (typeof timerId !== 'undefined') {
-				clearIntervalFn(timerId);
-				clearLiveLine(stream);
-			}
-		}
-
-		tableRow.status = issueMessages.length === 0 ? 'passed' : 'failed';
-		tableRow.details = issueMessages.length === 0 ? '' : issueMessages.join('; ');
-
-		log(
-			formatCompletedProblemLine({
-				index,
-				total: solvedProblems.length,
-				name: problemDisplayName,
-				passed: issueMessages.length === 0,
-				durationMs: Math.max(totalDurationMs, now() - startedAtMs),
-				preferUnicode,
-			}),
-		);
+		// oxlint-disable-next-line no-await-in-loop
+		const outcome = await validateSolvedProblem({problem, index, total: solvedProblems.length, deps});
+		checks += outcome.checks;
+		failures.push(...outcome.failures);
+		tableRow.status = outcome.issueMessages.length === 0 ? 'passed' : 'failed';
+		tableRow.details = outcome.issueMessages.length === 0 ? '' : outcome.issueMessages.join('; ');
 	}
 
 	printValidationTable(validationTable);
@@ -183,5 +258,5 @@ export const validateCommand = async (options: ValidateCommandOptions): Promise<
 	}
 
 	process.exitCode = 0;
-	console.log(`Validation passed for ${solvedCount}/${selectedProblems.length} problems with solutions (${checks} checks).`);
+	writeLine(`Validation passed for ${solvedCount}/${selectedProblems.length} problems with solutions (${checks} checks).`);
 };

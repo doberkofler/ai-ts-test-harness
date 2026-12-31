@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, test, vi} from 'vitest';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {type Problem, type Result} from './types.ts';
 import {DEFAULT_COOLDOWN_TEMP_THRESHOLD} from './config.ts';
 
@@ -43,21 +43,25 @@ const makeProblem = (name: string, category = 'logic'): Problem => ({
 	tests: [],
 });
 
+const resetExecuteMocks = (): void => {
+	solveProblemMock.mockReset();
+	getCpuTemperatureMock.mockReset();
+	getGpuTemperatureMock.mockReset();
+	getCpuTemperatureMock.mockResolvedValue(30);
+	getGpuTemperatureMock.mockResolvedValue(30);
+	supportsLiveLineMock.mockReset();
+	supportsLiveLineMock.mockReturnValue(false);
+	writeLiveLineMock.mockReset();
+	replaceLiveLineMock.mockReset();
+	clearLiveLineMock.mockReset();
+};
+
 describe('executeProblems', () => {
 	beforeEach(() => {
-		solveProblemMock.mockReset();
-		getCpuTemperatureMock.mockReset();
-		getGpuTemperatureMock.mockReset();
-		getCpuTemperatureMock.mockResolvedValue(30);
-		getGpuTemperatureMock.mockResolvedValue(30);
-		supportsLiveLineMock.mockReset();
-		supportsLiveLineMock.mockReturnValue(false);
-		writeLiveLineMock.mockReset();
-		replaceLiveLineMock.mockReset();
-		clearLiveLineMock.mockReset();
+		resetExecuteMocks();
 	});
 
-	test('executes each selected problem and forwards runtime options', async () => {
+	it('executes each selected problem and forwards runtime options', async () => {
 		const log = vi.fn<(message: string) => void>();
 		const onProblemComplete = vi.fn<(results: Result[]) => void>();
 		solveProblemMock
@@ -101,13 +105,19 @@ describe('executeProblems', () => {
 		expect(log).toHaveBeenCalledWith(expect.stringContaining('PASS [ 1/2] logic/one (10ms)'));
 		expect(log).toHaveBeenCalledWith(expect.stringContaining('FAIL [ 2/2] logic/two (12ms)'));
 		expect(log).toHaveBeenCalledWith('Run Summary');
-		expect(log).toHaveBeenCalledWith(expect.stringMatching(/^Duration\s+:\s+\d+ms$/));
+		expect(log).toHaveBeenCalledWith(expect.stringMatching(/^Duration\s+:\s+\d+ms$/u));
 		expect(onProblemComplete).toHaveBeenCalledTimes(2);
 		expect(onProblemComplete).toHaveBeenNthCalledWith(1, [expect.objectContaining({problem: 'one'})]);
 		expect(onProblemComplete).toHaveBeenNthCalledWith(2, [expect.objectContaining({problem: 'one'}), expect.objectContaining({problem: 'two'})]);
 	});
+});
 
-	test('updates transfer stats on timer ticks only', async () => {
+describe('executeProblems transfer progress', () => {
+	beforeEach(() => {
+		resetExecuteMocks();
+	});
+
+	it('updates transfer stats on timer ticks only', async () => {
 		supportsLiveLineMock.mockReturnValue(true);
 		let timerCallback: (() => void) | undefined;
 		solveProblemMock.mockImplementationOnce(async (_problem, options) => {
@@ -145,7 +155,7 @@ describe('executeProblems', () => {
 				ollamaUrl: 'http://localhost:11434/v1',
 			},
 			{
-				stream: {isTTY: true} as NodeJS.WriteStream,
+				stream: {isTTY: true} as unknown as NodeJS.WriteStream,
 				setIntervalFn: (tick) => {
 					timerCallback = tick;
 					return 1 as unknown as ReturnType<typeof setInterval>;
@@ -160,8 +170,14 @@ describe('executeProblems', () => {
 		expect(writeLiveLineMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.stringContaining('Running logic/one 0s'));
 		expect(replaceLiveLineMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.stringContaining('↑300t ↓6t ~0 tok/s'));
 	});
+});
 
-	test('hides transfer rate after switching to testing phase', async () => {
+describe('executeProblems phase transitions', () => {
+	beforeEach(() => {
+		resetExecuteMocks();
+	});
+
+	it('hides transfer rate after switching to testing phase', async () => {
 		supportsLiveLineMock.mockReturnValue(true);
 		let timerCallback: (() => void) | undefined;
 		solveProblemMock.mockImplementationOnce(async (_problem, options) => {
@@ -205,7 +221,7 @@ describe('executeProblems', () => {
 				ollamaUrl: 'http://localhost:11434/v1',
 			},
 			{
-				stream: {isTTY: true} as NodeJS.WriteStream,
+				stream: {isTTY: true} as unknown as NodeJS.WriteStream,
 				setIntervalFn: (tick) => {
 					timerCallback = tick;
 					return 1 as unknown as ReturnType<typeof setInterval>;
@@ -220,8 +236,14 @@ describe('executeProblems', () => {
 		expect(replaceLiveLineMock.mock.calls.some(([, line]) => line.includes('Running logic/one') && line.includes('tok/s'))).toBe(true);
 		expect(replaceLiveLineMock.mock.calls.some(([, line]) => line.includes('Testing logic/one') && line.includes('tok/s'))).toBe(false);
 	});
+});
 
-	test('skips already completed problems from resumed results', async () => {
+describe('executeProblems outcomes', () => {
+	beforeEach(() => {
+		resetExecuteMocks();
+	});
+
+	it('skips already completed problems from resumed results', async () => {
 		const log = vi.fn<(message: string) => void>();
 		solveProblemMock.mockResolvedValueOnce({problem: 'two', category: 'logic', program: 'code-2', passed: true, llm_metrics: llmMetrics(12)});
 
@@ -242,10 +264,10 @@ describe('executeProblems', () => {
 		expect(solveProblemMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({name: 'two'}), expect.anything());
 		expect(log).not.toHaveBeenCalledWith(expect.stringContaining('logic/one'));
 		expect(log).toHaveBeenCalledWith(expect.stringContaining('PASS [ 1/1] logic/two (12ms)'));
-		expect(results).toEqual([resumedResult, expect.objectContaining({problem: 'two'})]);
+		expect(results).toStrictEqual([resumedResult, expect.objectContaining({problem: 'two'})]);
 	});
 
-	test('adds timeout failure kind tag to failed problems', async () => {
+	it('adds timeout failure kind tag to failed problems', async () => {
 		const log = vi.fn<(message: string) => void>();
 		solveProblemMock.mockResolvedValueOnce({
 			problem: 'one',
@@ -271,7 +293,7 @@ describe('executeProblems', () => {
 		expect(log).toHaveBeenCalledWith(expect.stringContaining('[timeout]'));
 	});
 
-	test('prints connectivity error summary and stops remaining problems', async () => {
+	it('prints connectivity error summary and stops remaining problems', async () => {
 		const log = vi.fn<(message: string) => void>();
 		solveProblemMock
 			.mockResolvedValueOnce({
@@ -302,8 +324,14 @@ describe('executeProblems', () => {
 		expect(log).toHaveBeenCalledWith('Error: 403 provider challenge page (auth/session rejected)');
 		expect(solveProblemMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({name: 'one'}), expect.anything());
 	});
+});
 
-	test('uses structured assertion failure kind tag when provided', async () => {
+describe('executeProblems resumed results', () => {
+	beforeEach(() => {
+		resetExecuteMocks();
+	});
+
+	it('uses structured assertion failure kind tag when provided', async () => {
 		const log = vi.fn<(message: string) => void>();
 		solveProblemMock.mockResolvedValueOnce({
 			problem: 'one',
@@ -330,7 +358,7 @@ describe('executeProblems', () => {
 		expect(log).toHaveBeenCalledWith(expect.stringContaining('[assertion]'));
 	});
 
-	test('does not log resumed failures', async () => {
+	it('does not log resumed failures', async () => {
 		const log = vi.fn<(message: string) => void>();
 		const resumedResult: Result = {
 			problem: 'one',
@@ -357,8 +385,14 @@ describe('executeProblems', () => {
 		expect(log.mock.calls.some(([message]) => message.includes('[runtime]'))).toBe(false);
 		expect(solveProblemMock).not.toHaveBeenCalled();
 	});
+});
 
-	test('shows ETA in live running lines once prior durations exist', async () => {
+describe('executeProblems progress and cooldown', () => {
+	beforeEach(() => {
+		resetExecuteMocks();
+	});
+
+	it('shows ETA in live running lines once prior durations exist', async () => {
 		supportsLiveLineMock.mockReturnValue(true);
 		solveProblemMock.mockResolvedValueOnce({
 			problem: 'two',
@@ -379,7 +413,7 @@ describe('executeProblems', () => {
 				ollamaUrl: 'http://localhost:11434/v1',
 			},
 			{
-				stream: {isTTY: true} as NodeJS.WriteStream,
+				stream: {isTTY: true} as unknown as NodeJS.WriteStream,
 				initialResults: [{problem: 'one', category: 'logic', program: 'code-1', passed: true, llm_metrics: llmMetrics(10_000)}],
 				setIntervalFn: () => 1 as unknown as ReturnType<typeof setInterval>,
 				clearIntervalFn: () => {
@@ -392,7 +426,7 @@ describe('executeProblems', () => {
 		expect(writeLiveLineMock).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('ETA'));
 	});
 
-	test('waits for temperature cooldown between problems', async () => {
+	it('waits for temperature cooldown between problems', async () => {
 		const log = vi.fn<(message: string) => void>();
 		const sleepMs = vi.fn<(durationMs: number) => Promise<void>>().mockResolvedValue();
 		solveProblemMock
@@ -428,11 +462,17 @@ describe('executeProblems', () => {
 			},
 		);
 
-		expect(sleepMs.mock.calls.length).toBe(1); // 60 -> 45 (threshold 50)
+		expect(sleepMs).toHaveBeenCalledWith(2000); // 60 -> 45 (threshold 50)
 		expect(log).toHaveBeenCalledWith(expect.stringContaining(`Cooldown: 60°C / ${DEFAULT_COOLDOWN_TEMP_THRESHOLD}°C`));
 	});
+});
 
-	test('throws error if sensors are missing', async () => {
+describe('executeProblems sensor errors', () => {
+	beforeEach(() => {
+		resetExecuteMocks();
+	});
+
+	it('throws error if sensors are missing', async () => {
 		const sleepMs = vi.fn<(durationMs: number) => Promise<void>>().mockResolvedValue();
 		solveProblemMock.mockResolvedValueOnce({problem: 'one', category: 'logic', program: 'code-1', passed: true, llm_metrics: llmMetrics(1000)});
 		getCpuTemperatureMock.mockResolvedValue(undefined);

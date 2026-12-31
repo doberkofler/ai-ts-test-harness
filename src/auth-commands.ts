@@ -15,6 +15,7 @@ import {
 	upsertConnection,
 } from './auth-store.ts';
 import {getPiProviderById, getProviderById, getProviders, type ProviderDefinition, type ProviderId} from './provider-registry.ts';
+import {writeLine} from './output.ts';
 
 type LoginOptions = {
 	apiKey?: string;
@@ -40,9 +41,9 @@ const pickProviderInteractively = async (options: {oauthOnly?: boolean} = {}): P
 		throw new TypeError('No OAuth-capable providers are configured.');
 	}
 
-	console.log(options.oauthOnly === true ? 'Available OAuth providers:' : 'Available providers:');
+	writeLine(options.oauthOnly === true ? 'Available OAuth providers:' : 'Available providers:');
 	for (const provider of providers) {
-		console.log(`- ${provider.id} (${provider.name})`);
+		writeLine(`- ${provider.id} (${provider.name})`);
 	}
 
 	const prompt = createPrompt();
@@ -106,7 +107,7 @@ const promptForOAuth = async (authPrompt: AuthPrompt): Promise<string> => {
 
 	if (authPrompt.type === 'select') {
 		for (const option of authPrompt.options) {
-			console.log(`- ${option.id}: ${option.label}${typeof option.description === 'string' ? ` (${option.description})` : ''}`);
+			writeLine(`- ${option.id}: ${option.label}${typeof option.description === 'string' ? ` (${option.description})` : ''}`);
 		}
 	}
 
@@ -133,27 +134,27 @@ const promptForOAuth = async (authPrompt: AuthPrompt): Promise<string> => {
 const notifyOAuth = (event: AuthEvent): void => {
 	switch (event.type) {
 		case 'auth_url': {
-			console.log(`Open this URL to authenticate:\n${event.url}`);
+			writeLine(`Open this URL to authenticate:\n${event.url}`);
 			if (typeof event.instructions === 'string' && event.instructions.length > 0) {
-				console.log(event.instructions);
+				writeLine(event.instructions);
 			}
 			openBrowserUrl(event.url);
 			break;
 		}
 		case 'device_code': {
-			console.log(`Enter code ${event.userCode} at ${event.verificationUri}.`);
+			writeLine(`Enter code ${event.userCode} at ${event.verificationUri}.`);
 			openBrowserUrl(event.verificationUri);
 			break;
 		}
 		case 'info': {
-			console.log(event.message);
+			writeLine(event.message);
 			for (const link of event.links ?? []) {
-				console.log(`${link.label ?? 'More information'}: ${link.url}`);
+				writeLine(`${link.label ?? 'More information'}: ${link.url}`);
 			}
 			break;
 		}
 		case 'progress': {
-			console.log(event.message);
+			writeLine(event.message);
 			break;
 		}
 		default: {
@@ -185,78 +186,79 @@ const loginWithPiOAuthProvider = async (providerId: string): Promise<StoredOAuth
 	return credential;
 };
 
+const optionalDefaultModel = (options: LoginOptions): {defaultModel?: string} => {
+	const value = typeof options.defaultModel === 'string' ? options.defaultModel.trim() : '';
+	return value.length > 0 ? {defaultModel: value} : {};
+};
+
+const trimmedOrFallback = (value: string | undefined, fallback: string): string => {
+	const trimmed = typeof value === 'string' ? value.trim() : '';
+	return trimmed.length > 0 ? trimmed : fallback;
+};
+
+const shouldUseOAuthFlow = async (options: LoginOptions): Promise<boolean> => {
+	if (options.oauth === true) {
+		return true;
+	}
+	if (!input.isTTY || !output.isTTY) {
+		return false;
+	}
+	return (await promptForAuthChoice()) === 'oauth';
+};
+
+const throwUnsupportedOAuthError = (provider: ProviderDefinition): never => {
+	if (provider.id === 'openai') {
+		throw new TypeError(
+			'OpenAI subscription OAuth uses `openai-codex`. Run `ai-ts-test-harness login openai-codex --oauth`, or use `ai-ts-test-harness login openai --api-key` for API keys.',
+		);
+	}
+	throw new TypeError(`Provider ${provider.id} does not support OAuth login.`);
+};
+
+const buildConnectionBase = (
+	provider: ProviderDefinition,
+	options: LoginOptions,
+): {
+	provider: ProviderDefinition['id'];
+	name: string;
+	baseUrl: string;
+	defaultModel?: string;
+} => ({
+	provider: provider.id,
+	name: trimmedOrFallback(options.name, provider.id),
+	baseUrl: trimmedOrFallback(options.url, provider.defaultBaseUrl),
+	...optionalDefaultModel(options),
+});
+
 const buildConnectionInput = async (provider: ProviderDefinition, options: LoginOptions): Promise<UpsertConnectionInput> => {
-	const baseUrl = typeof options.url === 'string' && options.url.trim().length > 0 ? options.url.trim() : provider.defaultBaseUrl;
-	const name = typeof options.name === 'string' && options.name.trim().length > 0 ? options.name.trim() : provider.id;
+	const base = buildConnectionBase(provider, options);
 
 	if (provider.auth === 'none') {
-		return {
-			provider: provider.id,
-			name,
-			baseUrl,
-			authType: 'none',
-			...(typeof options.defaultModel === 'string' && options.defaultModel.trim().length > 0 ? {defaultModel: options.defaultModel.trim()} : {}),
-		};
+		return {...base, authType: 'none'};
 	}
 
 	if (provider.auth === 'api-key' && options.oauth === true) {
-		if (provider.id === 'openai') {
-			throw new TypeError(
-				'OpenAI subscription OAuth uses `openai-codex`. Run `ai-ts-test-harness login openai-codex --oauth`, or use `ai-ts-test-harness login openai --api-key` for API keys.',
-			);
-		}
-		throw new TypeError(`Provider ${provider.id} does not support OAuth login.`);
+		throwUnsupportedOAuthError(provider);
 	}
 
 	if (provider.auth === 'oauth') {
 		const oauthCredentials = await loginWithPiOAuthProvider(provider.id);
-		return {
-			provider: provider.id,
-			name,
-			baseUrl,
-			authType: 'oauth-credentials',
-			oauthProvider: provider.id,
-			oauthCredentials,
-			...(typeof options.defaultModel === 'string' && options.defaultModel.trim().length > 0 ? {defaultModel: options.defaultModel.trim()} : {}),
-		};
+		return {...base, authType: 'oauth-credentials', oauthProvider: provider.id, oauthCredentials};
 	}
 
-	if (typeof options.oauthToken === 'string' && options.oauthToken.trim().length > 0) {
-		return {
-			provider: provider.id,
-			name,
-			baseUrl,
-			authType: 'oauth-token',
-			oauthToken: options.oauthToken.trim(),
-			...(typeof options.defaultModel === 'string' && options.defaultModel.trim().length > 0 ? {defaultModel: options.defaultModel.trim()} : {}),
-		};
+	const providedOAuthToken = typeof options.oauthToken === 'string' ? options.oauthToken.trim() : '';
+	if (providedOAuthToken.length > 0) {
+		return {...base, authType: 'oauth-token', oauthToken: providedOAuthToken};
 	}
 
-	if (provider.auth === 'oauth-or-api-key') {
-		const shouldUseOAuth = options.oauth === true ? true : !input.isTTY || !output.isTTY ? false : (await promptForAuthChoice()) === 'oauth';
-		if (shouldUseOAuth) {
-			const oauthResult = await loginWithOpenRouterOAuth();
-			return {
-				provider: provider.id,
-				name,
-				baseUrl,
-				authType: 'api-key',
-				apiKey: oauthResult.apiKey,
-				...(typeof options.defaultModel === 'string' && options.defaultModel.trim().length > 0 ? {defaultModel: options.defaultModel.trim()} : {}),
-			};
-		}
+	if (provider.auth === 'oauth-or-api-key' && (await shouldUseOAuthFlow(options))) {
+		const oauthResult = await loginWithOpenRouterOAuth();
+		return {...base, authType: 'api-key', apiKey: oauthResult.apiKey};
 	}
 
-	const apiKey = typeof options.apiKey === 'string' && options.apiKey.trim().length > 0 ? options.apiKey.trim() : await promptForSecret('API key: ');
-
-	return {
-		provider: provider.id,
-		name,
-		baseUrl,
-		authType: 'api-key',
-		apiKey,
-		...(typeof options.defaultModel === 'string' && options.defaultModel.trim().length > 0 ? {defaultModel: options.defaultModel.trim()} : {}),
-	};
+	const providedApiKey = typeof options.apiKey === 'string' ? options.apiKey.trim() : '';
+	const apiKey = providedApiKey.length > 0 ? providedApiKey : await promptForSecret('API key: ');
+	return {...base, authType: 'api-key', apiKey};
 };
 
 export const loginCommand = async (providerArg: string | undefined, options: LoginOptions): Promise<void> => {
@@ -273,7 +275,7 @@ export const loginCommand = async (providerArg: string | undefined, options: Log
 
 	const defaultConnection = getDefaultConnection(next);
 	const isDefault = typeof defaultConnection !== 'undefined' && defaultConnection.provider === provider.id && defaultConnection.name === connectionInput.name;
-	console.log(`Saved connection ${connectionInput.name} (${provider.id})${isDefault ? ' as default' : ''} at ${getAuthConfigPath()}.`);
+	writeLine(`Saved connection ${connectionInput.name} (${provider.id})${isDefault ? ' as default' : ''} at ${getAuthConfigPath()}.`);
 };
 
 export const logoutCommand = (identifier: string | undefined): void => {
@@ -284,13 +286,13 @@ export const logoutCommand = (identifier: string | undefined): void => {
 	const store = loadAuthStore(getAuthConfigPath());
 	const next = removeConnection(store, identifier.trim());
 	saveAuthStore(next, getAuthConfigPath());
-	console.log(`Removed connection matching ${identifier.trim()}.`);
+	writeLine(`Removed connection matching ${identifier.trim()}.`);
 };
 
 export const authListCommand = (): void => {
 	const store = loadAuthStore(getAuthConfigPath());
 	if (store.connections.length === 0) {
-		console.log('No saved connections. Run `ai-ts-test-harness login` first.');
+		writeLine('No saved connections. Run `ai-ts-test-harness login` first.');
 		return;
 	}
 
@@ -299,7 +301,7 @@ export const authListCommand = (): void => {
 		const marker = typeof defaultConnection !== 'undefined' && defaultConnection.id === connection.id ? '*' : ' ';
 		const authLabel = connection.authType === 'none' ? 'none' : connection.authType;
 		const modelSuffix = typeof connection.defaultModel === 'string' ? ` default-model=${connection.defaultModel}` : '';
-		console.log(`${marker} ${connection.name} provider=${connection.provider} auth=${authLabel} url=${connection.baseUrl}${modelSuffix}`);
+		writeLine(`${marker} ${connection.name} provider=${connection.provider} auth=${authLabel} url=${connection.baseUrl}${modelSuffix}`);
 	}
 };
 
@@ -312,7 +314,7 @@ export const authUseCommand = (identifier: string): void => {
 	const store = loadAuthStore(getAuthConfigPath());
 	const next = setDefaultConnection(store, trimmed);
 	saveAuthStore(next, getAuthConfigPath());
-	console.log(`Default connection set to ${trimmed}.`);
+	writeLine(`Default connection set to ${trimmed}.`);
 };
 
 type ModelListEntry = {
@@ -380,7 +382,7 @@ const listConnectionModels = async (connection: {
 export const modelsCommand = async (search: string | undefined): Promise<void> => {
 	const store = loadAuthStore(getAuthConfigPath());
 	if (store.connections.length === 0) {
-		console.log('No saved connections. Run `ai-ts-test-harness login` first.');
+		writeLine('No saved connections. Run `ai-ts-test-harness login` first.');
 		return;
 	}
 
@@ -389,13 +391,13 @@ export const modelsCommand = async (search: string | undefined): Promise<void> =
 	for (const entry of entries) {
 		if (entry.models.length === 0) {
 			const suffix = typeof entry.error === 'string' ? ` (${entry.error})` : '';
-			console.log(`${entry.connection} [${entry.provider}] no model list available${suffix}`);
+			writeLine(`${entry.connection} [${entry.provider}] no model list available${suffix}`);
 			continue;
 		}
 
 		const visibleModels = typeof needle === 'string' ? entry.models.filter((model) => model.toLowerCase().includes(needle)) : entry.models;
 		for (const model of visibleModels) {
-			console.log(model);
+			writeLine(model);
 		}
 	}
 };

@@ -1,3 +1,18 @@
+## Prerequisites
+
+- Node.js 26 or newer
+- pnpm (latest stable)
+
+## Verification
+
+Run the complete verification pipeline before opening a pull request:
+
+```sh
+pnpm run verify
+```
+
+The pipeline runs `typecheck`, `lint`, `knip`, `format:check`, `build`, and `test:coverage`.
+
 ## Commit Message Guidelines
 
 We follow the **Conventional Commits** specification. This is **enforced** by `commitlint` and is required for automated changelog generation.
@@ -28,7 +43,7 @@ pnpm release -- patch   # or minor / major
 ```
 
 This will automatically:
-1. Run the CI suite (`pnpm run ci`).
+1. Run the verification suite (`pnpm run verify`).
 2. Bump the version in `package.json`.
 3. Update the `CHANGELOG.md`.
 4. Commit, tag, and push the changes.
@@ -46,20 +61,17 @@ This will automatically:
 - **zod**: TypeScript-first schema validation with static type inference.
 - **eslint-plugin-regexp**: ESLint plugin for finding regexp mistakes and style guide violations.
 - **release-it**: Interactive release-tool for Git repositories.
-- **debug**: A tiny JavaScript debugging utility modelled after Node.js core debugging technique.
 - **@commitlint/cli**: Lint commit messages to ensure they follow conventional commits.
 - **@commitlint/config-conventional**: Shareable commitlint config enforcing conventional commits.
-- **@types/debug**: TypeScript definitions for debug.
 - **@types/node**: TypeScript definitions for Node.js.
 - **@vitest/coverage-v8**: V8 coverage provider for Vitest.
 - **conventional-changelog**: Generate a changelog from git metadata.
 - **husky**: Modern native git hooks made easy.
 - **oxlint**: A JavaScript linter written in Rust.
 - **oxlint-tsgolint**: TypeScript-specific rules for oxlint.
+- **knip**: Detects unused files, exports, and dependencies.
 - **oxfmt**: High performance JavaScript / TypeScript formatter.
 - **typescript**: A superset of JavaScript that compiles to clean JavaScript output.
 - **vitest**: A Vite-native unit test framework.
 - **vite**: Native-ESM powered web dev build tool
 - **commander**: The complete solution for node.js command-line interfaces.
-- **cli-progress**: Easy to use progress-bar for command-line/terminal applications.
-- **@types/cli-progress**: TypeScript definitions for cli-progress.

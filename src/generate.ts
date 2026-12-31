@@ -4,6 +4,7 @@ import {DEFAULT_LLM_TIMEOUT_SECS, DEFAULT_OLLAMA_URL} from './config.ts';
 import {type RunPhase} from './run-phase.ts';
 import {type RunTransferStats} from './run-transfer.ts';
 import {type ChangedFilesArtifact, type Problem, type WorkspaceFile} from './types.ts';
+import {writeLine} from './output.ts';
 
 const clientsByUrl = new Map<string, OpenAI>();
 const DEBUG_SECTION_RULE = '='.repeat(72);
@@ -76,8 +77,8 @@ const createCompletionForUrl = (ollamaUrl: string, authKey?: string): CreateComp
  */
 const stripFences = (text: string): string =>
 	text
-		.replace(/^```(?:json|typescript|ts)?\n?/m, '')
-		.replace(/\n?```$/m, '')
+		.replace(/^```(?:json|typescript|ts)?\n?/mu, '')
+		.replace(/\n?```$/mu, '')
 		.trim();
 
 const renderWorkspace = (files: readonly WorkspaceFile[]): string =>
@@ -141,19 +142,19 @@ const isTimeoutLikeError = (error: unknown): boolean => {
 	const code = readErrorStringField(error, 'code');
 	const type = readErrorStringField(error, 'type');
 
-	if (typeof code === 'string' && /timed?out|abort/i.test(code)) {
+	if (typeof code === 'string' && /timed?out|abort/iu.test(code)) {
 		return true;
 	}
 
-	if (typeof type === 'string' && /timed?out|abort/i.test(type)) {
+	if (typeof type === 'string' && /timed?out|abort/iu.test(type)) {
 		return true;
 	}
 
-	if (typeof name === 'string' && /timeout|abort/i.test(name)) {
+	if (typeof name === 'string' && /timeout|abort/iu.test(name)) {
 		return true;
 	}
 
-	return /timed?\s*out|abort/i.test(message);
+	return /timed?\s*out|abort/iu.test(message);
 };
 
 const normalizeTimeoutError = (error: unknown): never => {
@@ -165,16 +166,16 @@ const normalizeTimeoutError = (error: unknown): never => {
 };
 
 const printDebugBlock = (header: string, body: string, metadata?: readonly string[]): void => {
-	console.log(`\n${DEBUG_SECTION_RULE}`);
-	console.log(`[debug] ${header}`);
+	writeLine(`\n${DEBUG_SECTION_RULE}`);
+	writeLine(`[debug] ${header}`);
 	if (metadata) {
 		for (const line of metadata) {
-			console.log(`[debug] ${line}`);
+			writeLine(`[debug] ${line}`);
 		}
 	}
-	console.log(DEBUG_CONTENT_RULE);
-	console.log(body);
-	console.log(DEBUG_SECTION_RULE);
+	writeLine(DEBUG_CONTENT_RULE);
+	writeLine(body);
+	writeLine(DEBUG_SECTION_RULE);
 };
 
 const readResponseText = (response: ChatCompletionResponse): string | undefined => {
@@ -199,6 +200,116 @@ const buildResponseDebugMetadata = (response: ChatCompletionResponse, problemNam
 		`content_length: ${contentLength}`,
 		`reasoning_length: ${reasoningLength}`,
 	];
+};
+
+type PromptInput = {
+	problem: Problem;
+	description: string;
+	targetFiles: readonly WorkspaceFile[];
+	fallbackPath: string;
+	llmTimeoutSecs: number;
+};
+
+const buildPrompt = ({problem, description, targetFiles, fallbackPath, llmTimeoutSecs}: PromptInput): string => {
+	const [firstTargetFile] = targetFiles;
+	if (targetFiles.length === 1 && typeof firstTargetFile !== 'undefined') {
+		return [
+			`You are working in a TypeScript workspace benchmark.`,
+			`Apply the requested changes to the following file: ${fallbackPath}`,
+			`Return ONLY the valid TypeScript code for this file.`,
+			`Do not include markdown fences or any explanation.`,
+			``,
+			`Problem: ${problem.category}/${problem.name}`,
+			`Description: ${description}`,
+			``,
+			`Initial file content:`,
+			firstTargetFile.content,
+		].join('\n');
+	}
+
+	return [
+		`You are working in a TypeScript workspace benchmark.`,
+		`Apply the requested changes to the provided files.`,
+		`Return ONLY valid JSON matching this exact schema:`,
+		`{`,
+		`  "kind": "changed-files-v1",`,
+		`  "files": [{"path": "relative/path.ts", "content": "full file content"}]`,
+		`}`,
+		`Do not include markdown fences, prose, or extra keys.`,
+		``,
+		`Problem: ${problem.category}/${problem.name}`,
+		`Description: ${description}`,
+		`LLM timeout (s): ${llmTimeoutSecs}`,
+		``,
+		`Initial files:`,
+		renderWorkspace(targetFiles),
+	].join('\n');
+};
+
+const requestDebugMetadata = (problem: Problem, model: string): readonly string[] => [`problem: ${problem.name}`, `model: ${model}`];
+
+const performCompletion = async (completion: CreateCompletion, request: CompletionRequest, timeoutMs: number): Promise<ChatCompletionResponse> => {
+	try {
+		return await completion(request, {timeout: timeoutMs, signal: AbortSignal.timeout(timeoutMs)});
+	} catch (error: unknown) {
+		return normalizeTimeoutError(error);
+	}
+};
+
+const logResponseDebug = (header: string, response: ChatCompletionResponse, problem: Problem, debug: boolean): void => {
+	if (!debug) {
+		return;
+	}
+
+	const text = readResponseText(response);
+	printDebugBlock(header, text ?? '', buildResponseDebugMetadata(response, problem.name));
+};
+
+type CompletionAttemptsInput = {
+	problem: Problem;
+	options: GenerateOptions;
+	prompt: string;
+	completion: CreateCompletion;
+	request: CompletionRequest;
+	timeoutMs: number;
+	setTransferProgress: (stats: RunTransferStats) => void;
+};
+
+const executeCompletionAttempts = async (input: CompletionAttemptsInput): Promise<{text: string; promptChars: number}> => {
+	const {problem, options, prompt, completion, request, timeoutMs, setTransferProgress} = input;
+	const debug = options.debug === true;
+	let promptChars = prompt.length;
+	setTransferProgress({promptChars, responseChars: 0});
+
+	if (debug) {
+		printDebugBlock('LLM request', prompt, requestDebugMetadata(problem, options.model));
+	}
+
+	const firstResponse = await performCompletion(completion, request, timeoutMs);
+	let text = readResponseText(firstResponse);
+	logResponseDebug('LLM response', firstResponse, problem, debug);
+
+	if (typeof text === 'undefined') {
+		const retryPrompt = `${prompt}\n\n${EMPTY_RESPONSE_RETRY_SUFFIX}`;
+		const retryRequest: CompletionRequest = {...request, messages: [{role: 'user', content: retryPrompt}]};
+		promptChars += retryPrompt.length;
+		setTransferProgress({promptChars, responseChars: 0});
+
+		if (debug) {
+			printDebugBlock('LLM retry request', retryPrompt, requestDebugMetadata(problem, options.model));
+		}
+
+		const retryResponse = await performCompletion(completion, retryRequest, timeoutMs);
+		text = readResponseText(retryResponse);
+		logResponseDebug('LLM retry response', retryResponse, problem, debug);
+	}
+
+	if (typeof text === 'undefined') {
+		throw new TypeError(`Empty response for problem: ${problem.name}`);
+	}
+
+	setTransferProgress({promptChars, responseChars: text.length});
+	return {text, promptChars};
 };
 
 /*
@@ -226,45 +337,9 @@ export const generate = async (problem: Problem, options: GenerateOptions): Prom
 	};
 
 	const targetFiles = workspaceFiles.filter((f) => f.path !== 'original.ts');
-	const isSingleFile = targetFiles.length === 1;
 	const [firstTargetFile] = targetFiles;
 	const fallbackPath = firstTargetFile ? firstTargetFile.path : 'solution.ts';
-
-	const prompt =
-		isSingleFile && firstTargetFile
-			? [
-					`You are working in a TypeScript workspace benchmark.`,
-					`Apply the requested changes to the following file: ${fallbackPath}`,
-					`Return ONLY the valid TypeScript code for this file.`,
-					`Do not include markdown fences or any explanation.`,
-					``,
-					`Problem: ${problem.category}/${problem.name}`,
-					`Description: ${description}`,
-					``,
-					`Initial file content:`,
-					firstTargetFile.content,
-				].join('\n')
-			: [
-					`You are working in a TypeScript workspace benchmark.`,
-					`Apply the requested changes to the provided files.`,
-					`Return ONLY valid JSON matching this exact schema:`,
-					`{`,
-					`  "kind": "changed-files-v1",`,
-					`  "files": [{"path": "relative/path.ts", "content": "full file content"}]`,
-					`}`,
-					`Do not include markdown fences, prose, or extra keys.`,
-					``,
-					`Problem: ${problem.category}/${problem.name}`,
-					`Description: ${description}`,
-					`LLM timeout (s): ${llmTimeoutSecs}`,
-					``,
-					`Initial files:`,
-					renderWorkspace(targetFiles),
-				].join('\n');
-
-	if (options.debug === true) {
-		printDebugBlock('LLM request', prompt, [`problem: ${problem.name}`, `model: ${options.model}`]);
-	}
+	const prompt = buildPrompt({problem, description, targetFiles, fallbackPath, llmTimeoutSecs});
 
 	const authKey = options.apiKey ?? options.oauthToken;
 	const requestTimeoutMs = llmTimeoutSecs * 1000;
@@ -275,54 +350,10 @@ export const generate = async (problem: Problem, options: GenerateOptions): Prom
 		model: options.model,
 		temperature: 0,
 		...(typeof reasoningEffort === 'string' ? {reasoning_effort: reasoningEffort} : {}),
-		messages: [
-			{
-				role: 'user',
-				content: prompt,
-			},
-		],
+		messages: [{role: 'user', content: prompt}],
 	};
 
-	let promptChars = prompt.length;
-	setTransferProgress({promptChars, responseChars: 0});
-
-	const firstResponse = await completion(request, {timeout: requestTimeoutMs, signal: AbortSignal.timeout(requestTimeoutMs)}).catch((error: unknown) =>
-		normalizeTimeoutError(error),
-	);
-	let text = readResponseText(firstResponse);
-
-	if (options.debug === true) {
-		printDebugBlock('LLM response', text ?? '', buildResponseDebugMetadata(firstResponse, problem.name));
-	}
-
-	if (typeof text === 'undefined') {
-		const retryPrompt = `${prompt}\n\n${EMPTY_RESPONSE_RETRY_SUFFIX}`;
-		const retryRequest: CompletionRequest = {
-			...request,
-			messages: [{role: 'user', content: retryPrompt}],
-		};
-		promptChars += retryPrompt.length;
-		setTransferProgress({promptChars, responseChars: 0});
-
-		if (options.debug === true) {
-			printDebugBlock('LLM retry request', retryPrompt, [`problem: ${problem.name}`, `model: ${options.model}`]);
-		}
-
-		const retryResponse = await completion(retryRequest, {timeout: requestTimeoutMs, signal: AbortSignal.timeout(requestTimeoutMs)}).catch((error: unknown) =>
-			normalizeTimeoutError(error),
-		);
-		text = readResponseText(retryResponse);
-
-		if (options.debug === true) {
-			printDebugBlock('LLM retry response', text ?? '', buildResponseDebugMetadata(retryResponse, problem.name));
-		}
-	}
-
-	if (typeof text === 'undefined') {
-		throw new TypeError(`Empty response for problem: ${problem.name}`);
-	}
-
-	setTransferProgress({promptChars, responseChars: text.length});
+	const {text} = await executeCompletionAttempts({problem, options, prompt, completion, request, timeoutMs: requestTimeoutMs, setTransferProgress});
 	setPhase('running');
 
 	return parseArtifact(text, fallbackPath);

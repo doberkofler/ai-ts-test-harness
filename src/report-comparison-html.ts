@@ -1,46 +1,11 @@
 import {writeFileSync} from 'node:fs';
-import {parse, resolve} from 'node:path';
+import path from 'node:path';
 import {summarizeResults} from './core/results-summary.ts';
 import {escapeJsonForHtmlScript, type RunReportEntry} from './report-core.ts';
 
 const COMPARISON_REPORT_FILE = 'comparison.html';
 
-const renderComparisonHtml = (entries: RunReportEntry[], directoryPath: string): string => {
-	const escapedEntries = escapeJsonForHtmlScript(
-		entries.map((entry) => {
-			const summary = summarizeResults(entry.payload.results);
-			const totalDurationMs = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.llm_duration_ms, 0);
-			const totalTokensSent = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.tokens_sent, 0);
-			const totalTokensReceived = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.tokens_received, 0);
-			const averageTokensPerSecond = totalDurationMs > 0 ? (totalTokensReceived * 1000) / totalDurationMs : 0;
-			const averageDurationMs = summary.total === 0 ? 0 : totalDurationMs / summary.total;
-			const scopeCategories = Array.isArray(entry.payload.selected_categories)
-				? [...entry.payload.selected_categories].sort((left, right) => left.localeCompare(right))
-				: [];
-			const scopeLabel = scopeCategories.length > 0 ? scopeCategories.join(', ') : 'all categories';
-			const systemInfo = entry.payload.system_info;
-
-			return {
-				model: entry.payload.model,
-				htmlFile: parse(entry.htmlPath).base,
-				generatedAt: entry.payload.generated_at,
-				passRate: summary.passRatePercent,
-				passed: summary.passed,
-				failed: summary.failed,
-				total: summary.total,
-				averageDurationMs,
-				totalDurationMs,
-				averageTokensPerSecond,
-				totalTokensSent,
-				totalTokensReceived,
-				scopeLabel,
-				scopeKey: scopeCategories.join(','),
-				hostname: typeof systemInfo === 'undefined' ? '' : systemInfo.hostname,
-			};
-		}),
-	);
-
-	return `<!doctype html>
+const COMPARISON_HTML_HEAD = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -154,7 +119,9 @@ a:hover { text-decoration: underline; }
 <main class="shell">
 	<section class="hero">
 		<h1>AI Test Harness Model Comparison</h1>
-		<p>Directory: ${directoryPath}</p>
+		<p>Directory: `;
+
+const COMPARISON_HTML_MIDDLE = `</p>
 	</section>
 
 	<section class="cards" aria-label="Comparison highlights">
@@ -187,7 +154,9 @@ a:hover { text-decoration: underline; }
 	</section>
 </main>
 <script>
-const models = ${escapedEntries};
+const models = `;
+
+const COMPARISON_HTML_TAIL = `;
 models.sort((a, b) => Date.parse(b.generatedAt) - Date.parse(a.generatedAt));
 
 const escapeHtml = (value) => String(value)
@@ -260,10 +229,47 @@ document.getElementById('fastest-duration').textContent = typeof fastestDuration
 </body>
 </html>
 `;
+
+const renderComparisonHtml = (entries: RunReportEntry[], directoryPath: string): string => {
+	const escapedEntries = escapeJsonForHtmlScript(
+		entries.map((entry) => {
+			const summary = summarizeResults(entry.payload.results);
+			const totalDurationMs = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.llm_duration_ms, 0);
+			const totalTokensSent = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.tokens_sent, 0);
+			const totalTokensReceived = entry.payload.results.reduce((sum, result) => sum + result.llm_metrics.tokens_received, 0);
+			const averageTokensPerSecond = totalDurationMs > 0 ? (totalTokensReceived * 1000) / totalDurationMs : 0;
+			const averageDurationMs = summary.total === 0 ? 0 : totalDurationMs / summary.total;
+			const scopeCategories = Array.isArray(entry.payload.selected_categories)
+				? [...entry.payload.selected_categories].sort((left, right) => left.localeCompare(right))
+				: [];
+			const scopeLabel = scopeCategories.length > 0 ? scopeCategories.join(', ') : 'all categories';
+			const systemInfo = entry.payload.system_info;
+
+			return {
+				model: entry.payload.model,
+				htmlFile: path.parse(entry.htmlPath).base,
+				generatedAt: entry.payload.generated_at,
+				passRate: summary.passRatePercent,
+				passed: summary.passed,
+				failed: summary.failed,
+				total: summary.total,
+				averageDurationMs,
+				totalDurationMs,
+				averageTokensPerSecond,
+				totalTokensSent,
+				totalTokensReceived,
+				scopeLabel,
+				scopeKey: scopeCategories.join(','),
+				hostname: typeof systemInfo === 'undefined' ? '' : systemInfo.hostname,
+			};
+		}),
+	);
+
+	return `${COMPARISON_HTML_HEAD}${directoryPath}${COMPARISON_HTML_MIDDLE}${escapedEntries}${COMPARISON_HTML_TAIL}`;
 };
 
 export const writeComparisonHtml = (entries: RunReportEntry[], outputDir: string): string => {
-	const comparisonPath = resolve(outputDir, COMPARISON_REPORT_FILE);
+	const comparisonPath = path.resolve(outputDir, COMPARISON_REPORT_FILE);
 	writeFileSync(comparisonPath, renderComparisonHtml(entries, outputDir), 'utf8');
 	return comparisonPath;
 };

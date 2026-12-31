@@ -1,5 +1,5 @@
 import {chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
-import {dirname} from 'node:path';
+import path from 'node:path';
 import {z} from 'zod';
 import {ensureConfigDir, getAuthConfigPath} from './config.ts';
 import {type ProviderId} from './provider-registry.ts';
@@ -108,7 +108,7 @@ export const loadAuthStore = (authPath: string = getAuthConfigPath()): AuthStore
 
 export const saveAuthStore = (store: AuthStore, authPath: string = getAuthConfigPath()): void => {
 	ensureConfigDir();
-	mkdirSync(dirname(authPath), {recursive: true, mode: 0o700});
+	mkdirSync(path.dirname(authPath), {recursive: true, mode: 0o700});
 	writeFileSync(authPath, `${JSON.stringify(store, undefined, 2)}\n`, {encoding: 'utf8', mode: 0o600});
 	chmodSync(authPath, 0o600);
 };

@@ -3,6 +3,7 @@ import {createHash, randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer, type IncomingMessage, type ServerResponse} from 'node:http';
 import {z} from 'zod';
+import {writeLine} from './output.ts';
 
 export type OpenRouterOAuthResult = {
 	apiKey: string;
@@ -100,7 +101,7 @@ const createOAuthCallbackWaiter = (expectedState: string, timeoutMs: number): OA
 	};
 
 	return {
-		handleRequest: (req, res) => {
+		handleRequest: (req: IncomingMessage, res: ServerResponse): void => {
 			const requestUrl = new URL(req.url ?? '/', `http://${CALLBACK_HOST}`);
 			if (requestUrl.pathname !== CALLBACK_PATH) {
 				sendHtmlResponse(res, 404, '<h1>Not found</h1>');
@@ -125,7 +126,7 @@ const createOAuthCallbackWaiter = (expectedState: string, timeoutMs: number): OA
 			});
 		},
 		codePromise,
-		dispose: () => {
+		dispose: (): void => {
 			clearTimeout(timeoutHandle);
 		},
 	};
@@ -180,8 +181,8 @@ export const loginWithOpenRouterOAuth = async (): Promise<OpenRouterOAuthResult>
 	const callbackUrl = `http://${CALLBACK_HOST}:${address.port}${CALLBACK_PATH}`;
 	const authUrl = buildOpenRouterAuthUrl(callbackUrl, codeChallenge, state);
 
-	console.log('Opening browser for OpenRouter login...');
-	console.log(`If the browser does not open, use this URL:\n${authUrl}`);
+	writeLine('Opening browser for OpenRouter login...');
+	writeLine(`If the browser does not open, use this URL:\n${authUrl}`);
 
 	openBrowserUrl(authUrl);
 
