@@ -42,7 +42,7 @@
 		"@earendil-works/pi-ai": "1.12.0",
 		"commander": "15.1.0",
 		"openai": "7.83.0",
-		"systeminformation": "6.7.1",
+		"systeminformation": "6.8.0",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
