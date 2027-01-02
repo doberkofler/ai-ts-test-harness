@@ -18,8 +18,8 @@ importers:
         specifier: 7.83.0
         version: 7.83.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.8.0)(google-auth-library@10.6.2)(undici@7.30.2)(ws@8.23.4)(zod@4.6.7)
       systeminformation:
-        specifier: 6.8.0
-        version: 6.8.0
+        specifier: 6.8.1
+        version: 6.8.1
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -2636,8 +2636,8 @@ packages:
     resolution: {integrity: sha512-1tB5mhVo7U+ETBKNf92xT4hrQa3pm0MZ0PQvuDnWgAAGHDsfp4lPSpiS6psrSiet87wyGPh9ft6wmhOMQ0hDiw==}
     engines: {node: '>=14.16'}
 
-  systeminformation@6.8.0:
-    resolution: {integrity: sha512-bSnvpQu5AI8URskcp+n0xdSFsPVShZfNn6XMuRwrUqFT7ofIVqBlaxr9xUjq2B1fG3w20BSltdUo+f7Z5pyFJA==}
+  systeminformation@6.8.1:
+    resolution: {integrity: sha512-iSucQ2v4ahRaHYBuo2eRZ8nlOp9xhDqfF2fE8eU3TyQ3e/7pLtTlUqTESs7h00AxpMhZkYfB6t8SoLCACWBXvg==}
     engines: {node: '>=20.0.0'}
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
@@ -5216,7 +5216,7 @@ snapshots:
 
   strip-json-comments@5.0.3: {}
 
-  systeminformation@6.8.0: {}
+  systeminformation@6.8.1: {}
 
   tinybench@6.2.6: {}
 
